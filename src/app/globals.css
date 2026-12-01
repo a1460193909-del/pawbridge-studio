@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-serif: "Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+:root {
+  --bg-page: #faf7f2;
+  --bg-card: #ffffff;
+  --bg-subtle: #f2ebe1;
+  --text-primary: #2a221c;
+  --text-muted: #6e6258;
+  --accent: #b88450;
+  --accent-strong: #9c6a38;
+  --accent-fg: #ffffff;
+  --border-soft: rgba(184, 132, 80, 0.22);
+  --glow: rgba(212, 163, 115, 0.24);
+}
+
+[data-brand="pawbridge"] {
+  --bg-page: #faf7f2;
+  --bg-card: #ffffff;
+  --bg-subtle: #f3ece2;
+  --text-primary: #2a221c;
+  --text-muted: #6d6157;
+  --accent: #b88450;
+  --accent-strong: #986535;
+  --accent-fg: #ffffff;
+  --border-soft: rgba(184, 132, 80, 0.24);
+  --glow: rgba(212, 163, 115, 0.26);
+}
+
+[data-brand="auradeck"] {
+  --bg-page: #0a0912;
+  --bg-card: #141222;
+  --bg-subtle: #1c192d;
+  --text-primary: #f5edd9;
+  --text-muted: #a69db8;
+  --accent: #d4af37;
+  --accent-strong: #e7c967;
+  --accent-fg: #0a0912;
+  --border-soft: rgba(212, 175, 55, 0.24);
+  --glow: rgba(212, 175, 55, 0.2);
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  font-family: var(--font-sans);
+  background: var(--bg-page);
+  color: var(--text-primary);
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: var(--font-serif);
+}
+
+.font-price {
+  font-family: var(--font-serif);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* Soft ambient backdrop on desktop viewports around the 390-430px mobile frame */
+.ambient-pawbridge {
+  background: radial-gradient(circle at 20% 10%, rgba(236, 206, 170, 0.45), transparent 55%),
+    radial-gradient(circle at 85% 85%, rgba(212, 163, 115, 0.28), transparent 55%),
+    #f1e8dc;
+}
+
+.ambient-auradeck {
+  background: radial-gradient(circle at 20% 15%, rgba(212, 175, 55, 0.14), transparent 50%),
+    radial-gradient(circle at 80% 80%, rgba(92, 68, 168, 0.22), transparent 55%),
+    #06050b;
+}
+
+.ambient-hub {
+  background: radial-gradient(circle at 15% 20%, rgba(212, 163, 115, 0.2), transparent 45%),
+    radial-gradient(circle at 85% 75%, rgba(212, 175, 55, 0.18), transparent 50%),
+    #100e18;
+}
+
+@keyframes gentle-pulse {
+  0%, 100% {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+.animate-gentle-pulse {
+  animation: gentle-pulse 3.2s ease-in-out infinite;
+}

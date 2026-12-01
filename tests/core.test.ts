@@ -1,0 +1,348 @@
+import crypto from "crypto";
+import { describe, expect, it } from "vitest";
+import sharp from "sharp";
+import { verifyLemonSqueezySignature } from "@/lib/payments/lemonsqueezy";
+import { toPublicOrderDTO } from "@/lib/storage/order-store";
+import { createWatermarkedPreview } from "@/lib/ai/watermark";
+import { parseCleanModeParam, resolveCleanModeState } from "@/lib/clean-mode";
+import { normalizeSource, summarizeFunnelEvents } from "@/lib/analytics/funnel-store";
+import { normalizeHost, resolveBrandForHost } from "@/lib/domain-routing";
+import type { FunnelEventRecord } from "@/types/analytics";
+import {
+  buildAuraDeckImagePrompt,
+  buildPawBridgeImagePrompt,
+  extractTeaserExcerpt,
+} from "@/lib/ai/prompts";
+import {
+  AuraDeckInputSchema,
+  PawBridgeInputSchema,
+  type OrderRecord,
+} from "@/types/order";
+
+describe("Lemon Squeezy HMAC-SHA256 Webhook Verification", () => {
+  const secret = "whsec_test_secret_12345";
+  const body = JSON.stringify({
+    meta: { event_name: "order_created", custom_data: { order_id: "ord_123" } },
+  });
+
+  it("accepts a valid HMAC-SHA256 signature", () => {
+    const validSig = crypto
+      .createHmac("sha256", secret)
+      .update(body, "utf8")
+      .digest("hex");
+    expect(verifyLemonSqueezySignature(body, validSig, secret)).toBe(true);
+  });
+
+  it("rejects tampered body or invalid signatures", () => {
+    const validSig = crypto
+      .createHmac("sha256", secret)
+      .update(body, "utf8")
+      .digest("hex");
+    expect(verifyLemonSqueezySignature(`${body} `, validSig, secret)).toBe(false);
+    expect(verifyLemonSqueezySignature(body, "deadbeef", secret)).toBe(false);
+    expect(verifyLemonSqueezySignature(body, null, secret)).toBe(false);
+    expect(verifyLemonSqueezySignature(body, validSig, "")).toBe(false);
+  });
+});
+
+describe("Server-Side Paywall Gating (toPublicOrderDTO)", () => {
+  const baseOrder: OrderRecord = {
+    id: "00000000-0000-4000-8000-000000000001",
+    brand: "pawbridge",
+    status: "preview",
+    tierId: null,
+    amountCents: null,
+    currency: "USD",
+    customerEmail: null,
+    inputPayload: {
+      brand: "pawbridge",
+      petName: "Milo",
+      speciesOrBreed: "Golden Retriever",
+      personalityQuirks: "Stealing warm socks",
+      favoriteMemory: "Sunday sunbeams",
+      artStyle: "sunlit-meadow",
+      uploadedPhotos: ["/samples/paw-before.jpg"],
+    },
+    previewImageUrl: "data:image/jpeg;base64,abc",
+    previewExcerpt: "Hey, it's me—Milo.",
+    fullText: "Hey, it's me—Milo.\n\nSecret paragraph 2.\n\nSecret paragraph 3.",
+    hdAssets: [
+      {
+        id: "asset-1",
+        title: "Milo · Sunlit Meadow",
+        sceneLabel: "Sunlit Meadow",
+        url: "/samples/paw-after-1.jpg",
+        width: 3000,
+        height: 3000,
+        aspectRatio: "1:1",
+      },
+    ],
+    paymentProvider: null,
+    externalOrderId: null,
+    emailSentAt: null,
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 7 * 86400_000).toISOString(),
+  };
+
+  it("never leaks fullText or hdAssets while status is preview or pending_payment", () => {
+    const previewDto = toPublicOrderDTO(baseOrder);
+    expect(previewDto.isUnlocked).toBe(false);
+    expect(previewDto.fullText).toBeNull();
+    expect(previewDto.hdAssets).toEqual([]);
+    expect(previewDto.lockedParagraphCount).toBe(2);
+
+    const pendingDto = toPublicOrderDTO({ ...baseOrder, status: "pending_payment" });
+    expect(pendingDto.isUnlocked).toBe(false);
+    expect(pendingDto.fullText).toBeNull();
+    expect(pendingDto.hdAssets).toEqual([]);
+  });
+
+  it("unlocks fullText and hdAssets once status is completed", () => {
+    const unlockedDto = toPublicOrderDTO({ ...baseOrder, status: "completed" });
+    expect(unlockedDto.isUnlocked).toBe(true);
+    expect(unlockedDto.fullText).toContain("Secret paragraph 2.");
+    expect(unlockedDto.hdAssets).toHaveLength(1);
+  });
+});
+
+describe("Server-Side Watermarking Pipeline (sharp)", () => {
+  it("produces a valid 720x720 watermarked JPEG data URL", async () => {
+    const rawPng = await sharp({
+      create: {
+        width: 1200,
+        height: 900,
+        channels: 3,
+        background: { r: 214, g: 175, b: 122 },
+      },
+    })
+      .png()
+      .toBuffer();
+
+    const result = await createWatermarkedPreview(rawPng, "pawbridge", 720);
+    expect(result.width).toBe(720);
+    expect(result.height).toBe(720);
+    expect(result.dataUrl.startsWith("data:image/jpeg;base64,")).toBe(true);
+
+    const meta = await sharp(result.buffer).metadata();
+    expect(meta.format).toBe("jpeg");
+    expect(meta.width).toBe(720);
+    expect(meta.height).toBe(720);
+  });
+});
+
+describe("Input Validation & Prompt Builders", () => {
+  it("validates PawBridge & AuraDeck schemas and builds rich prompts", () => {
+    const paw = PawBridgeInputSchema.parse({
+      brand: "pawbridge",
+      petName: "Milo",
+      speciesOrBreed: "Golden Retriever",
+      personalityQuirks: "Stealing warm socks",
+      artStyle: "sunlit-meadow",
+      uploadedPhotos: ["/samples/paw-before.jpg"],
+    });
+    const pawPrompt = buildPawBridgeImagePrompt(paw, "in a golden meadow");
+    expect(pawPrompt).toContain("Milo");
+    expect(pawPrompt).toContain("Golden Retriever");
+
+    const aura = AuraDeckInputSchema.parse({
+      brand: "auradeck",
+      dilemma: "Deciding whether to move cities for a fresh start",
+      mood: "At a Crossroads",
+      artStyle: "vintage-gold-foil",
+      focusArea: "Career & Direction",
+    });
+    const auraPrompt = buildAuraDeckImagePrompt(aura, "The Midnight Compass");
+    expect(auraPrompt).toContain("The Midnight Compass");
+    expect(auraPrompt).toContain("Strictly NO text");
+
+    const excerpt = extractTeaserExcerpt(
+      "First calm sentence. Second gentle sentence. Third hidden sentence.\n\nSecond paragraph."
+    );
+    expect(excerpt).toBe("First calm sentence. Second gentle sentence.");
+  });
+});
+
+describe("Studio Clean Recording Mode (?clean=1)", () => {
+  it("parses valid and invalid clean query parameters", () => {
+    expect(parseCleanModeParam("1")).toBe(true);
+    expect(parseCleanModeParam("TRUE")).toBe(true);
+    expect(parseCleanModeParam("0")).toBe(false);
+    expect(parseCleanModeParam("false")).toBe(false);
+    expect(parseCleanModeParam("yes")).toBeNull();
+    expect(parseCleanModeParam("")).toBeNull();
+    expect(parseCleanModeParam(null)).toBeNull();
+    expect(parseCleanModeParam(undefined)).toBeNull();
+  });
+
+  it("persists ?clean=1 across pages and clears on ?clean=0", () => {
+    expect(resolveCleanModeState("1", null)).toEqual({
+      isClean: true,
+      nextStorageAction: "set",
+    });
+
+    expect(resolveCleanModeState(null, "1")).toEqual({
+      isClean: true,
+      nextStorageAction: "none",
+    });
+
+    expect(resolveCleanModeState("invalid", "1")).toEqual({
+      isClean: true,
+      nextStorageAction: "none",
+    });
+
+    expect(resolveCleanModeState("0", "1")).toEqual({
+      isClean: false,
+      nextStorageAction: "remove",
+    });
+
+    expect(resolveCleanModeState(null, null)).toEqual({
+      isClean: false,
+      nextStorageAction: "none",
+    });
+  });
+});
+
+describe("Funnel Analytics Aggregation (summarizeFunnelEvents)", () => {
+  it("normalizes known social traffic sources safely", () => {
+    expect(normalizeSource("IG")).toBe("instagram");
+    expect(normalizeSource("tt")).toBe("tiktok");
+    expect(normalizeSource("Pin")).toBe("pinterest");
+    expect(normalizeSource("fb")).toBe("facebook");
+    expect(normalizeSource("yt")).toBe("youtube");
+    expect(normalizeSource("")).toBe("direct");
+    expect(normalizeSource(null)).toBe("direct");
+  });
+
+  it("handles empty events cleanly without NaN or zero-division errors", () => {
+    const empty = summarizeFunnelEvents([], 7);
+    expect(empty.pawbridge.previewCompletionRate).toBe(0);
+    expect(empty.pawbridge.aovCents).toBe(0);
+    expect(empty.auradeck.overallConversionRate).toBe(0);
+    expect(empty.pawbridge.sources).toEqual([]);
+  });
+
+  it("computes per-brand rates, revenue, AOV, and source breakdown", () => {
+    const now = new Date().toISOString();
+    const events: FunnelEventRecord[] = [
+      {
+        id: "1",
+        brand: "pawbridge",
+        event: "landing_view",
+        sessionId: "s1",
+        source: "ig",
+        campaign: null,
+        orderId: null,
+        tierId: null,
+        amountCents: null,
+        createdAt: now,
+      },
+      {
+        id: "2",
+        brand: "pawbridge",
+        event: "landing_view",
+        sessionId: "s2",
+        source: "tiktok",
+        campaign: null,
+        orderId: null,
+        tierId: null,
+        amountCents: null,
+        createdAt: now,
+      },
+      {
+        id: "3",
+        brand: "pawbridge",
+        event: "wizard_start",
+        sessionId: "s1",
+        source: "ig",
+        campaign: null,
+        orderId: null,
+        tierId: null,
+        amountCents: null,
+        createdAt: now,
+      },
+      {
+        id: "4",
+        brand: "pawbridge",
+        event: "wizard_start",
+        sessionId: "s2",
+        source: "tiktok",
+        campaign: null,
+        orderId: null,
+        tierId: null,
+        amountCents: null,
+        createdAt: now,
+      },
+      {
+        id: "5",
+        brand: "pawbridge",
+        event: "preview_generated",
+        sessionId: "s1",
+        source: "ig",
+        campaign: null,
+        orderId: "o1",
+        tierId: null,
+        amountCents: null,
+        createdAt: now,
+      },
+      {
+        id: "6",
+        brand: "pawbridge",
+        event: "checkout_started",
+        sessionId: "s1",
+        source: "ig",
+        campaign: null,
+        orderId: "o1",
+        tierId: "pawbridge_complete",
+        amountCents: 1999,
+        createdAt: now,
+      },
+      {
+        id: "7",
+        brand: "pawbridge",
+        event: "order_paid",
+        sessionId: null,
+        source: "direct",
+        campaign: null,
+        orderId: "o1",
+        tierId: "pawbridge_complete",
+        amountCents: 1999,
+        createdAt: now,
+      },
+    ];
+
+    const summary = summarizeFunnelEvents(events, 7);
+    expect(summary.pawbridge.landingViews).toBe(2);
+    expect(summary.pawbridge.wizardStarts).toBe(2);
+    expect(summary.pawbridge.previewsGenerated).toBe(1);
+    expect(summary.pawbridge.previewCompletionRate).toBe(50);
+    expect(summary.pawbridge.checkoutToPaidRate).toBe(100);
+    expect(summary.pawbridge.overallConversionRate).toBe(50);
+    expect(summary.pawbridge.totalRevenueCents).toBe(1999);
+    expect(summary.pawbridge.aovCents).toBe(1999);
+    expect(summary.pawbridge.sources.some((s) => s.source === "instagram")).toBe(true);
+    expect(summary.auradeck.landingViews).toBe(0);
+  });
+});
+
+describe("Dual-Domain Host Routing (resolveBrandForHost)", () => {
+  const cfg = {
+    pawbridgeUrl: "https://pawbridge.art",
+    auradeckUrl: "https://www.auradeck.co/",
+  };
+
+  it("normalizes protocol, ports, paths, and leading www", () => {
+    expect(normalizeHost("https://www.PawBridge.art:443/pawbridge")).toBe("pawbridge.art");
+    expect(normalizeHost("localhost:3000")).toBe("localhost");
+    expect(normalizeHost("")).toBe("");
+    expect(normalizeHost(null)).toBe("");
+  });
+
+  it("routes custom domains to the matching brand and ignores localhost/preview hosts", () => {
+    expect(resolveBrandForHost("pawbridge.art", cfg)).toBe("pawbridge");
+    expect(resolveBrandForHost("www.pawbridge.art", cfg)).toBe("pawbridge");
+    expect(resolveBrandForHost("auradeck.co", cfg)).toBe("auradeck");
+    expect(resolveBrandForHost("www.auradeck.co:443", cfg)).toBe("auradeck");
+    expect(resolveBrandForHost("localhost:3000", cfg)).toBeNull();
+    expect(resolveBrandForHost("echo-oracle-git-main.vercel.app", cfg)).toBeNull();
+  });
+});

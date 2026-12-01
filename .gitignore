@@ -1,0 +1,27 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js
+/.next/
+/out/
+
+# Local Mock Data
+/.local-data/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Debug / OS
+npm-debug.log*
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
+next-env.d.ts
+
+# Rendered Marketing Media (keep local; regenerate via npm run render:promos && npm run render:audio)
+/marketing/videos/
+/marketing/posters/
