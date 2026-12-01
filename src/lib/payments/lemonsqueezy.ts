@@ -3,9 +3,11 @@ import type { PricingTier } from "@/config/brands";
 import type { BrandId } from "@/types/order";
 import { getAppUrl, isLiveMode } from "@/lib/utils";
 
+import { createCreemCheckoutSession } from "@/lib/payments/creem";
+
 export interface CheckoutSessionResult {
   checkoutUrl: string;
-  provider: "lemonsqueezy" | "mock";
+  provider: "creem" | "lemonsqueezy" | "mock";
 }
 
 /**
@@ -45,6 +47,11 @@ export async function createCheckoutSession(params: {
   tier: PricingTier;
   customerEmail?: string | null;
 }): Promise<CheckoutSessionResult> {
+  const creemCheckout = await createCreemCheckoutSession(params);
+  if (creemCheckout) {
+    return creemCheckout;
+  }
+
   const appUrl = getAppUrl(params.brand);
 
   const apiKey = process.env.LEMONSQUEEZY_API_KEY;

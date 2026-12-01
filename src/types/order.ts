@@ -76,7 +76,7 @@ export interface OrderRecord {
   cardTitle?: string;
   fullText: string;
   hdAssets: GeneratedAsset[];
-  paymentProvider: "lemonsqueezy" | "mock" | null;
+  paymentProvider: "creem" | "lemonsqueezy" | "mock" | null;
   externalOrderId: string | null;
   emailSentAt: string | null;
   createdAt: string;

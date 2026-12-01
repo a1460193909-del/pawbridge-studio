@@ -9,7 +9,7 @@ export interface FulfillmentParams {
   orderId: string;
   tierId?: string | null;
   customerEmail?: string | null;
-  paymentProvider: "lemonsqueezy" | "mock";
+  paymentProvider: "creem" | "lemonsqueezy" | "mock";
   externalOrderId?: string | null;
   amountCents?: number | null;
 }

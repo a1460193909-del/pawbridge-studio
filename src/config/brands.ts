@@ -24,6 +24,7 @@ export interface PricingTier {
   features: string[];
   highlighted?: boolean;
   envVariantKey: string;
+  creemProductEnvKey: string;
 }
 
 export interface TestimonialItem {
@@ -135,6 +136,7 @@ export const BRAND_CONFIGS: Record<BrandId, BrandConfig> = {
           "Backup delivery email + 7-day private vault",
         ],
         envVariantKey: "LEMONSQUEEZY_VARIANT_PAWBRIDGE_TRIO",
+        creemProductEnvKey: "CREEM_PRODUCT_PAWBRIDGE_TRIO",
       },
       {
         id: "pawbridge_complete",
@@ -156,6 +158,7 @@ export const BRAND_CONFIGS: Record<BrandId, BrandConfig> = {
           "Instant email backup · Auto-deleted after 7 days",
         ],
         envVariantKey: "LEMONSQUEEZY_VARIANT_PAWBRIDGE_COMPLETE",
+        creemProductEnvKey: "CREEM_PRODUCT_PAWBRIDGE_COMPLETE",
       },
     ],
     testimonials: [
@@ -302,6 +305,7 @@ export const BRAND_CONFIGS: Record<BrandId, BrandConfig> = {
           "1-tap Instagram Story & TikTok card poster",
         ],
         envVariantKey: "LEMONSQUEEZY_VARIANT_AURADECK_SINGLE",
+        creemProductEnvKey: "CREEM_PRODUCT_AURADECK_SINGLE",
       },
       {
         id: "auradeck_unlimited",
@@ -322,6 +326,7 @@ export const BRAND_CONFIGS: Record<BrandId, BrandConfig> = {
           "Priority generation + instant email archive",
         ],
         envVariantKey: "LEMONSQUEEZY_VARIANT_AURADECK_UNLIMITED",
+        creemProductEnvKey: "CREEM_PRODUCT_AURADECK_UNLIMITED",
       },
     ],
     testimonials: [

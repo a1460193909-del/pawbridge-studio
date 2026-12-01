@@ -22,7 +22,7 @@ create table if not exists public.orders (
   card_title text,
   full_text text not null,
   hd_assets jsonb not null default '[]'::jsonb,
-  payment_provider text check (payment_provider in ('lemonsqueezy', 'mock')),
+  payment_provider text check (payment_provider in ('creem', 'lemonsqueezy', 'mock')),
   external_order_id text unique,
   email_sent_at timestamptz,
   created_at timestamptz not null default now(),

@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { verifyLemonSqueezySignature } from "@/lib/payments/lemonsqueezy";
+import { getCreemApiBaseUrl, verifyCreemSignature } from "@/lib/payments/creem";
 import { toPublicOrderDTO } from "@/lib/storage/order-store";
 import { createWatermarkedPreview } from "@/lib/ai/watermark";
 import { parseCleanModeParam, resolveCleanModeState } from "@/lib/clean-mode";
@@ -344,5 +345,31 @@ describe("Dual-Domain Host Routing (resolveBrandForHost)", () => {
     expect(resolveBrandForHost("www.auradeck.co:443", cfg)).toBe("auradeck");
     expect(resolveBrandForHost("localhost:3000", cfg)).toBeNull();
     expect(resolveBrandForHost("echo-oracle-git-main.vercel.app", cfg)).toBeNull();
+  });
+});
+
+describe("Creem.io Payment Helpers", () => {
+  it("verifies creem-signature HMAC-SHA256 digests and rejects tampering", () => {
+    const rawBody = JSON.stringify({
+      eventType: "checkout.completed",
+      object: { metadata: { order_id: "ord_123" } },
+    });
+    const secret = "whsec_creem_test_secret";
+    const validSig = crypto
+      .createHmac("sha256", secret)
+      .update(rawBody, "utf8")
+      .digest("hex");
+
+    expect(verifyCreemSignature(rawBody, validSig, secret)).toBe(true);
+    expect(verifyCreemSignature(rawBody, validSig.toUpperCase(), secret)).toBe(true);
+    expect(verifyCreemSignature(rawBody, "deadbeef", secret)).toBe(false);
+    expect(verifyCreemSignature(rawBody, validSig, "wrong_secret")).toBe(false);
+    expect(verifyCreemSignature("", validSig, secret)).toBe(false);
+  });
+
+  it("selects test-api for creem_test_ keys and api.creem.io for live keys", () => {
+    expect(getCreemApiBaseUrl("creem_test_abc123")).toBe("https://test-api.creem.io");
+    expect(getCreemApiBaseUrl("creem_live_abc123")).toBe("https://api.creem.io");
+    expect(getCreemApiBaseUrl(undefined)).toBe("https://api.creem.io");
   });
 });

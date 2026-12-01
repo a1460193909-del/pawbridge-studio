@@ -8,6 +8,7 @@ import { GET as orderGET } from "@/app/api/orders/[id]/route";
 import { POST as checkoutPOST } from "@/app/api/checkout/route";
 import { POST as mockCompletePOST } from "@/app/api/checkout/mock-complete/route";
 import { POST as webhookPOST } from "@/app/api/webhooks/lemonsqueezy/route";
+import { POST as creemWebhookPOST } from "@/app/api/webhooks/creem/route";
 import { POST as cronCleanupPOST } from "@/app/api/cron/cleanup/route";
 import { POST as analyticsEventPOST } from "@/app/api/analytics/event/route";
 import { GET as analyticsSummaryGET } from "@/app/api/analytics/summary/route";
@@ -77,6 +78,7 @@ describe("Brand Configuration & Sample Asset Integrity", () => {
         expect(tier.priceCents).toBeGreaterThan(0);
         expect(tier.originalPriceDisplay).toBeTruthy();
         expect(tier.envVariantKey).toMatch(/^LEMONSQUEEZY_VARIANT_/);
+        expect(tier.creemProductEnvKey).toMatch(/^CREEM_PRODUCT_/);
       }
 
       const imagePaths = [
@@ -96,11 +98,13 @@ describe("Brand Configuration & Sample Asset Integrity", () => {
 describe("API Route Handlers — Dual-Track End-to-End Contracts", () => {
   const originalAppMode = process.env.APP_MODE;
   const originalWebhookSecret = process.env.LEMONSQUEEZY_WEBHOOK_SECRET;
+  const originalCreemWebhookSecret = process.env.CREEM_WEBHOOK_SECRET;
   const originalCronSecret = process.env.CRON_SECRET;
 
   beforeAll(() => {
     process.env.APP_MODE = "mock";
     process.env.LEMONSQUEEZY_WEBHOOK_SECRET = "test_whsec_echo_oracle";
+    process.env.CREEM_WEBHOOK_SECRET = "test_creem_whsec_echo_oracle";
     process.env.CRON_SECRET = "test_cron_secret_echo_oracle";
   });
 
@@ -109,6 +113,11 @@ describe("API Route Handlers — Dual-Track End-to-End Contracts", () => {
     await removeTestAnalyticsEvents(createdTestOrderIds, TEST_SESSION_ID);
     process.env.APP_MODE = originalAppMode;
     process.env.LEMONSQUEEZY_WEBHOOK_SECRET = originalWebhookSecret;
+    if (originalCreemWebhookSecret === undefined) {
+      delete process.env.CREEM_WEBHOOK_SECRET;
+    } else {
+      process.env.CREEM_WEBHOOK_SECRET = originalCreemWebhookSecret;
+    }
     process.env.CRON_SECRET = originalCronSecret;
   });
 
@@ -405,6 +414,81 @@ describe("API Route Handlers — Dual-Track End-to-End Contracts", () => {
     expect(json.mode).toBe("mock");
     expect(typeof json.readyForLive).toBe("boolean");
     expect(typeof json.checks.supabase).toBe("boolean");
+    expect(typeof json.checks.creem).toBe("boolean");
     expect(typeof json.checks.lemonsqueezy).toBe("boolean");
+  });
+
+  it("verifies Creem webhook signature (401 invalid, 200 checkout.completed fulfillment)", async () => {
+    const previewReq = new Request("http://localhost:3000/api/orders/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        brand: "pawbridge",
+        petName: "Milo",
+        speciesOrBreed: "Tabby Cat",
+        personalityQuirks: "curling up on warm laundry",
+        favoriteMemory: "sleeping in the afternoon sunbeam by the window",
+        artStyle: "sunlit-meadow",
+        uploadedPhotos: ["/samples/paw-before.jpg"],
+      }),
+    });
+    const previewRes = await previewPOST(previewReq);
+    expect(previewRes.status).toBe(201);
+    const { order: previewOrder } = await previewRes.json();
+    createdTestOrderIds.push(previewOrder.id);
+
+    const payloadBody = JSON.stringify({
+      id: "evt_creem_01",
+      eventType: "checkout.completed",
+      object: {
+        id: "chk_creem_01",
+        request_id: previewOrder.id,
+        customer: { email: "milo-buyer@example.com" },
+        order: { id: "ord_creem_ext_01", amount: 1499, status: "paid" },
+        metadata: {
+          order_id: previewOrder.id,
+          brand: "pawbridge",
+          tier_id: "pawbridge_trio",
+        },
+      },
+    });
+
+    const badSigRes = await creemWebhookPOST(
+      new Request("http://localhost:3000/api/webhooks/creem", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "creem-signature": "invalid_sig",
+        },
+        body: payloadBody,
+      })
+    );
+    expect(badSigRes.status).toBe(401);
+
+    const validSig = crypto
+      .createHmac("sha256", process.env.CREEM_WEBHOOK_SECRET!)
+      .update(payloadBody, "utf8")
+      .digest("hex");
+
+    const okRes = await creemWebhookPOST(
+      new Request("http://localhost:3000/api/webhooks/creem", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "creem-signature": validSig,
+        },
+        body: payloadBody,
+      })
+    );
+    expect(okRes.status).toBe(200);
+    const okJson = await okRes.json();
+    expect(okJson.received).toBe(true);
+    expect(okJson.status).toBe("completed");
+
+    const stored = await getOrderById(previewOrder.id);
+    expect(stored?.status).toBe("completed");
+    expect(stored?.paymentProvider).toBe("creem");
+    expect(stored?.externalOrderId).toBe("ord_creem_ext_01");
+    expect(stored?.hdAssets.length).toBe(4);
   });
 });

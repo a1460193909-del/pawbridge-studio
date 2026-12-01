@@ -50,15 +50,18 @@ const GROUPS = [
     ],
   },
   {
-    name: "Payments (Lemon Squeezy Store + 4 Variants)",
+    name: "Payments (Creem.io Primary / Lemon Squeezy Fallback)",
     items: [
-      { key: "LEMONSQUEEZY_API_KEY" },
-      { key: "LEMONSQUEEZY_STORE_ID" },
-      { key: "LEMONSQUEEZY_WEBHOOK_SECRET" },
-      { key: "LEMONSQUEEZY_VARIANT_PAWBRIDGE_TRIO" },
-      { key: "LEMONSQUEEZY_VARIANT_PAWBRIDGE_COMPLETE" },
-      { key: "LEMONSQUEEZY_VARIANT_AURADECK_SINGLE" },
-      { key: "LEMONSQUEEZY_VARIANT_AURADECK_UNLIMITED" },
+      { key: "CREEM_API_KEY", orKey: "LEMONSQUEEZY_API_KEY" },
+      { key: "CREEM_WEBHOOK_SECRET", orKey: "LEMONSQUEEZY_WEBHOOK_SECRET" },
+      {
+        key: "CREEM_PRODUCT_PAWBRIDGE_TRIO",
+        orKey: "LEMONSQUEEZY_VARIANT_PAWBRIDGE_TRIO",
+      },
+      {
+        key: "CREEM_PRODUCT_PAWBRIDGE_COMPLETE",
+        orKey: "LEMONSQUEEZY_VARIANT_PAWBRIDGE_COMPLETE",
+      },
     ],
   },
   {

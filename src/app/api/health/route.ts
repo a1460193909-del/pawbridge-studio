@@ -11,6 +11,12 @@ export async function GET() {
     llm: Boolean(
       process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY
     ),
+    creem: Boolean(
+      process.env.CREEM_API_KEY &&
+        process.env.CREEM_WEBHOOK_SECRET &&
+        process.env.CREEM_PRODUCT_PAWBRIDGE_TRIO &&
+        process.env.CREEM_PRODUCT_PAWBRIDGE_COMPLETE
+    ),
     lemonsqueezy: Boolean(
       process.env.LEMONSQUEEZY_API_KEY &&
         process.env.LEMONSQUEEZY_STORE_ID &&
@@ -24,7 +30,14 @@ export async function GET() {
     cronSecret: Boolean(process.env.CRON_SECRET),
   };
 
-  const readyForLive = Object.values(checks).every(Boolean);
+  const paymentReady = checks.creem || checks.lemonsqueezy;
+  const readyForLive =
+    checks.supabase &&
+    checks.fal &&
+    checks.llm &&
+    paymentReady &&
+    checks.resend &&
+    checks.cronSecret;
 
   return NextResponse.json(
     {

@@ -282,8 +282,8 @@ function MockCheckoutInner() {
         <p className="flex items-center justify-center gap-1.5 text-center text-[11px] opacity-65">
           <ShieldCheck className="h-3.5 w-3.5" />
           {isClean
-            ? "Secured by Lemon Squeezy · Instant digital delivery & 7-day private vault"
-            : "Demo Sandbox active · Switch APP_MODE=live in .env.local for real Lemon Squeezy billing"}
+            ? "Secured checkout · Instant digital delivery & 7-day private vault"
+            : "Demo Sandbox active · Switch APP_MODE=live in .env.local for real Creem / MoR billing"}
         </p>
       </div>
     </MobileShell>
