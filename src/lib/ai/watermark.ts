@@ -1,6 +1,7 @@
 import { promises as fs } from "fs";
 import path from "path";
 import sharp from "sharp";
+import { getAppUrl } from "@/lib/utils";
 import type { BrandId } from "@/types/order";
 
 export interface WatermarkResult {
@@ -13,7 +14,10 @@ export interface WatermarkResult {
 /**
  * Loads an image buffer from a local public path, data URL, or remote HTTP URL.
  */
-async function loadImageBuffer(source: string): Promise<Buffer> {
+async function loadImageBuffer(
+  source: string,
+  brand: BrandId
+): Promise<Buffer> {
   if (source.startsWith("data:image/")) {
     const base64 = source.split(",")[1];
     if (!base64) throw new Error("Invalid base64 data URL");
@@ -28,10 +32,28 @@ async function loadImageBuffer(source: string): Promise<Buffer> {
     return Buffer.from(await res.arrayBuffer());
   }
 
-  // Local path under public/
+  // Local path under public/, with CDN fallback on Vercel serverless functions
   const cleaned = source.replace(/^\/+/, "");
   const fullPath = path.join(process.cwd(), "public", cleaned);
-  return fs.readFile(fullPath);
+  try {
+    return await fs.readFile(fullPath);
+  } catch {
+    const appUrl = getAppUrl(brand);
+    const origin =
+      appUrl !== "http://localhost:3000"
+        ? appUrl
+        : process.env.VERCEL_URL
+          ? `https://${process.env.VERCEL_URL}`
+          : appUrl;
+    const fallbackUrl = `${origin}/${cleaned}`;
+    const res = await fetch(fallbackUrl);
+    if (!res.ok) {
+      throw new Error(
+        `Failed to load local asset ${cleaned} and fallback ${fallbackUrl}: ${res.status}`
+      );
+    }
+    return Buffer.from(await res.arrayBuffer());
+  }
 }
 
 /**
@@ -77,7 +99,8 @@ export async function createWatermarkedPreview(
   brand: BrandId,
   targetSize = 720
 ): Promise<WatermarkResult> {
-  const inputBuffer = typeof source === "string" ? await loadImageBuffer(source) : source;
+  const inputBuffer =
+    typeof source === "string" ? await loadImageBuffer(source, brand) : source;
 
   const resized = await sharp(inputBuffer)
     .resize(targetSize, targetSize, { fit: "cover", position: "center" })

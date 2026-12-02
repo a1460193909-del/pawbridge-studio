@@ -1,11 +1,18 @@
+import os from "os";
 import { promises as fs } from "fs";
 import path from "path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { OrderRecord, PublicOrderDTO } from "@/types/order";
 import { isLiveMode } from "@/lib/utils";
 
-const LOCAL_STORE_DIR = path.join(process.cwd(), ".local-data");
+const LOCAL_STORE_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), "echo-oracle-data")
+  : path.join(process.cwd(), ".local-data");
 const LOCAL_STORE_FILE = path.join(LOCAL_STORE_DIR, "orders.json");
+
+const globalOrdersStore = globalThis as typeof globalThis & {
+  __echoOracleOrdersCache?: Record<string, OrderRecord>;
+};
 
 let supabaseAdminClient: SupabaseClient | null = null;
 
@@ -25,15 +32,22 @@ function getSupabaseAdmin(): SupabaseClient | null {
 async function readLocalOrders(): Promise<Record<string, OrderRecord>> {
   try {
     const raw = await fs.readFile(LOCAL_STORE_FILE, "utf8");
-    return JSON.parse(raw) as Record<string, OrderRecord>;
+    const parsed = JSON.parse(raw) as Record<string, OrderRecord>;
+    globalOrdersStore.__echoOracleOrdersCache = parsed;
+    return parsed;
   } catch {
-    return {};
+    return globalOrdersStore.__echoOracleOrdersCache ?? {};
   }
 }
 
 async function writeLocalOrders(data: Record<string, OrderRecord>): Promise<void> {
-  await fs.mkdir(LOCAL_STORE_DIR, { recursive: true });
-  await fs.writeFile(LOCAL_STORE_FILE, JSON.stringify(data, null, 2), "utf8");
+  globalOrdersStore.__echoOracleOrdersCache = data;
+  try {
+    await fs.mkdir(LOCAL_STORE_DIR, { recursive: true });
+    await fs.writeFile(LOCAL_STORE_FILE, JSON.stringify(data, null, 2), "utf8");
+  } catch (err) {
+    console.warn("[order-store] Failed writing local orders file:", err);
+  }
 }
 
 function mapRowToOrder(row: Record<string, unknown>): OrderRecord {

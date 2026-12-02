@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import os from "os";
 import { promises as fs } from "fs";
 import path from "path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -11,7 +12,9 @@ import type {
 import type { BrandId } from "@/types/order";
 import { isLiveMode } from "@/lib/utils";
 
-const LOCAL_STORE_DIR = path.join(process.cwd(), ".local-data");
+const LOCAL_STORE_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), "echo-oracle-data")
+  : path.join(process.cwd(), ".local-data");
 const LOCAL_EVENTS_FILE = path.join(LOCAL_STORE_DIR, "analytics-events.json");
 const MAX_LOCAL_EVENTS = 5000;
 
