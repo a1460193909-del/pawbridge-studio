@@ -1,5 +1,10 @@
-import { ShieldCheck, Sparkles, Clock } from "lucide-react";
-import { COMPLIANCE_DISCLAIMER, getBrandConfig } from "@/config/brands";
+import Link from "next/link";
+import { ShieldCheck, Sparkles, Clock, Mail } from "lucide-react";
+import {
+  COMPLIANCE_DISCLAIMER,
+  SUPPORT_EMAIL,
+  getBrandConfig,
+} from "@/config/brands";
 import type { BrandId } from "@/types/order";
 import { SwitchTrackLink } from "@/components/shared/CleanModeContext";
 
@@ -50,10 +55,38 @@ export function ComplianceFooter({
         {COMPLIANCE_DISCLAIMER}
       </p>
 
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-medium">
+        <Link
+          href="/terms"
+          className="underline decoration-dotted underline-offset-4 hover:opacity-100"
+        >
+          Terms of Service
+        </Link>
+        <Link
+          href="/privacy"
+          className="underline decoration-dotted underline-offset-4 hover:opacity-100"
+        >
+          Privacy Policy
+        </Link>
+        <Link
+          href="/refund"
+          className="underline decoration-dotted underline-offset-4 hover:opacity-100"
+        >
+          Refund Policy
+        </Link>
+        <a
+          href={`mailto:${SUPPORT_EMAIL}`}
+          className="inline-flex items-center gap-1 underline decoration-dotted underline-offset-4 hover:opacity-100"
+        >
+          <Mail className="h-3 w-3" />
+          <span>Support: {SUPPORT_EMAIL}</span>
+        </a>
+      </div>
+
       <div className="flex items-center justify-between border-t border-current/10 pt-3 text-[11px] opacity-75">
         <span className="inline-flex items-center gap-1 font-medium">
           <Sparkles className="h-3 w-3" />
-          {cfg.name} · Echo &amp; Oracle Studio
+          {cfg.name}
         </span>
         <SwitchTrackLink />
       </div>

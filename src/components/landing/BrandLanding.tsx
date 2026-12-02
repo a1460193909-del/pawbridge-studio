@@ -5,7 +5,6 @@ import {
   ChevronDown,
   Lock,
   Sparkles,
-  Star,
 } from "lucide-react";
 import type { BrandConfig } from "@/config/brands";
 import { BeforeAfterSlider } from "@/components/shared/BeforeAfterSlider";
@@ -173,60 +172,50 @@ export function BrandLanding({ brand }: { brand: BrandConfig }) {
         </div>
       </section>
 
-      {/* Social Proof / Testimonials */}
+      {/* Product Highlights */}
       <section className="px-5 py-6">
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <p
-              className={`text-[11px] font-semibold tracking-[0.18em] uppercase ${
-                isDark ? "text-[#D4AF37]" : "text-[#A76E38]"
-              }`}
-            >
-              Real Reactions
-            </p>
-            <h2 className="font-display text-2xl font-semibold">
-              Why people keep coming back
-            </h2>
-          </div>
-          <div className="flex items-center gap-0.5 text-amber-400">
-            {[...Array(5)].map((_, i) => (
-              <Star key={i} className="h-3.5 w-3.5 fill-current" />
-            ))}
-          </div>
+        <div className="mb-4">
+          <p
+            className={`text-[11px] font-semibold tracking-[0.18em] uppercase ${
+              isDark ? "text-[#D4AF37]" : "text-[#A76E38]"
+            }`}
+          >
+            Crafted With Care
+          </p>
+          <h2 className="font-display text-2xl font-semibold">
+            What makes every keepsake special
+          </h2>
         </div>
 
         <div className="space-y-3">
-          {brand.testimonials.map((t) => (
+          {brand.highlights.map((item) => (
             <article
-              key={t.id}
+              key={item.id}
               className={`rounded-2xl border p-4 ${
                 isDark
                   ? "border-[#D4AF37]/15 bg-[#141222]"
                   : "border-[#B88450]/18 bg-white shadow-2xs"
               }`}
             >
-              <p
-                className={`text-[13.5px] leading-relaxed ${
-                  isDark ? "text-[#EBE3CE]" : "text-[#382E26]"
-                }`}
-              >
-                &ldquo;{t.quote}&rdquo;
-              </p>
-              <div className="mt-3 flex items-center justify-between text-[11px]">
-                <span className="font-semibold">
-                  {t.author}{" "}
-                  <span className="font-normal opacity-65">{t.handle}</span>
-                </span>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">{item.title}</h3>
                 <span
-                  className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 ${
+                  className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] ${
                     isDark
                       ? "bg-[#D4AF37]/12 text-[#E7C967]"
                       : "bg-[#F3ECE2] text-[#8D5D2E]"
                   }`}
                 >
-                  {t.context}
+                  {item.tag}
                 </span>
               </div>
+              <p
+                className={`mt-2 text-[13px] leading-relaxed ${
+                  isDark ? "text-[#B4ACC7]" : "text-[#5F534A]"
+                }`}
+              >
+                {item.description}
+              </p>
             </article>
           ))}
         </div>

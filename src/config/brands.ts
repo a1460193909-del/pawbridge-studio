@@ -3,6 +3,9 @@ import type { BrandId } from "@/types/order";
 export const COMPLIANCE_DISCLAIMER =
   "For entertainment, mindfulness, and self-reflection purposes only. Not a substitute for professional medical or psychological counseling.";
 
+export const SUPPORT_EMAIL =
+  process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "a1460193909@gmail.com";
+
 export interface ArtStyleOption {
   id: string;
   label: string;
@@ -27,12 +30,11 @@ export interface PricingTier {
   creemProductEnvKey: string;
 }
 
-export interface TestimonialItem {
+export interface HighlightItem {
   id: string;
-  author: string;
-  handle: string;
-  quote: string;
-  context: string;
+  title: string;
+  tag: string;
+  description: string;
 }
 
 export interface FaqItem {
@@ -60,7 +62,7 @@ export interface BrandConfig {
   moods?: string[];
   focusAreas?: string[];
   tiers: PricingTier[];
-  testimonials: TestimonialItem[];
+  highlights: HighlightItem[];
   faqs: FaqItem[];
   howItWorks: Array<{ step: string; title: string; desc: string }>;
   previewTitle: string;
@@ -75,7 +77,7 @@ export const BRAND_CONFIGS: Record<BrandId, BrandConfig> = {
     name: "PawBridge",
     chineseSubtitle: "爪印之桥 · 宠物彩虹桥重逢视觉与跨时空回信",
     tagline: "Turn one everyday photo into a sunlit Rainbow Bridge reunion.",
-    badgeText: "Over 14,200 beloved pets remembered",
+    badgeText: "Custom AI Pet Memorial Studio · Free Preview First",
     heroTitle: "See them bathed in",
     heroHighlight: "golden light again.",
     heroSubtitle:
@@ -141,7 +143,7 @@ export const BRAND_CONFIGS: Record<BrandId, BrandConfig> = {
       {
         id: "pawbridge_complete",
         name: "Complete Memory Pack",
-        badge: "MOST POPULAR · 86% CHOOSE",
+        badge: "COMPLETE COLLECTION",
         priceCents: 1999,
         billingCycle: "one_time",
         priceDisplay: "$19.99",
@@ -161,30 +163,27 @@ export const BRAND_CONFIGS: Record<BrandId, BrandConfig> = {
         creemProductEnvKey: "CREEM_PRODUCT_PAWBRIDGE_COMPLETE",
       },
     ],
-    testimonials: [
+    highlights: [
       {
-        id: "t1",
-        author: "Hannah M.",
-        handle: "@hannahandmilo",
-        context: "Remembering Milo · 13 yrs",
-        quote:
-          "I was sobbing within 10 seconds. It kept his little frosted muzzle and the exact crooked ear—and the letter mentioned his sneaky sock stealing.",
+        id: "h1",
+        title: "Identity-Preserving Artwork",
+        tag: "Coat & Expression",
+        description:
+          "Upload 1–3 everyday photos and share their quirks so each scene preserves their familiar coat pattern, ears, and soulful expression.",
       },
       {
-        id: "t2",
-        author: "Daniel K.",
-        handle: "@daniels_camera",
-        context: "Remembering Luna · 11 yrs",
-        quote:
-          "We printed the sunlit meadow portrait on linen canvas for our hallway. Everyone who visits asks which artist painted it.",
+        id: "h2",
+        title: "Print-Ready 3000×3000px Files",
+        tag: "Frame & Canvas Ready",
+        description:
+          "Every unlocked portrait is delivered without watermarks at 3000×3000px resolution alongside a 1080×1920 vertical keepsake poster.",
       },
       {
-        id: "t3",
-        author: "Chloe R.",
-        handle: "@chloes_studio",
-        context: "Gift for Mom",
-        quote:
-          "Sent the delivery link to my mom on the anniversary of losing Biscuit. Best $19.99 I have ever spent.",
+        id: "h3",
+        title: "Instant Vault & 7-Day Privacy",
+        tag: "Auto-Deleted",
+        description:
+          "Open your private delivery vault immediately after checkout with a backup email link. Uploaded photos and art are auto-deleted after 7 days.",
       },
     ],
     faqs: [
@@ -232,7 +231,7 @@ export const BRAND_CONFIGS: Record<BrandId, BrandConfig> = {
     name: "AuraDeck",
     chineseSubtitle: "灵光牌阵 · 动态心理投射与定制艺术神谕卡",
     tagline: "Turn midnight overthinking into a bespoke gold-foil oracle card.",
-    badgeText: "28,600+ bespoke cards drawn after midnight",
+    badgeText: "Bespoke Gold-Foil Oracle Studio · Free Preview First",
     heroTitle: "Draw an oracle card",
     heroHighlight: "painted for tonight.",
     heroSubtitle:
@@ -329,30 +328,27 @@ export const BRAND_CONFIGS: Record<BrandId, BrandConfig> = {
         creemProductEnvKey: "CREEM_PRODUCT_AURADECK_UNLIMITED",
       },
     ],
-    testimonials: [
+    highlights: [
       {
         id: "a1",
-        author: "Maya L.",
-        handle: "@mayaintransit",
-        context: "Career Crossroads Draw",
-        quote:
-          "It didn't give vague fortune-cookie clichés. It named the exact fear I hadn't admitted out loud, and the gold-foil card is now my lock screen.",
+        title: "Bespoke Art Nouveau Card Art",
+        tag: "Custom Foil Deck",
+        description:
+          "Your personal mood and reflection prompt a unique 3000px oracle illustration crafted in gold-foil, celestial, or botanical ink style.",
       },
       {
         id: "a2",
-        author: "Elena V.",
-        handle: "@elena_notes",
-        context: "2 AM Overthinking",
-        quote:
-          "Feels like a quiet 5-minute ritual with a wise friend and an Art Nouveau printmaker. Instantly lowered my heart rate.",
+        title: "Lock-Screen & Story Formats",
+        tag: "Instant Download",
+        description:
+          "Unlock matched vertical phone wallpapers, a calm 3-part written reflection, and a ready-to-save Story poster in one tap.",
       },
       {
         id: "a3",
-        author: "Soren T.",
-        handle: "@soren.design",
-        context: "Sanctuary Member",
-        quote:
-          "The gold-foil typography and framing look genuinely museum-grade. Sharing the Story poster got 12 DMs asking what app this is.",
+        title: "Private & Ephemeral Storage",
+        tag: "7-Day Auto-Delete",
+        description:
+          "Your written reflections stay strictly private—never published or used for model training—and are purged automatically after 7 days.",
       },
     ],
     faqs: [

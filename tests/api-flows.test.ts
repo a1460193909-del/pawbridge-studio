@@ -2,7 +2,11 @@ import crypto from "crypto";
 import { promises as fs } from "fs";
 import path from "path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { BRAND_CONFIGS, COMPLIANCE_DISCLAIMER } from "@/config/brands";
+import {
+  BRAND_CONFIGS,
+  COMPLIANCE_DISCLAIMER,
+  SUPPORT_EMAIL,
+} from "@/config/brands";
 import { POST as previewPOST } from "@/app/api/orders/preview/route";
 import { GET as orderGET } from "@/app/api/orders/[id]/route";
 import { POST as checkoutPOST } from "@/app/api/checkout/route";
@@ -70,10 +74,12 @@ async function removeTestAnalyticsEvents(orderIds: string[], sessionId: string) 
 describe("Brand Configuration & Sample Asset Integrity", () => {
   it("enforces compliance disclaimer, pricing anchors, and existing sample assets", async () => {
     expect(COMPLIANCE_DISCLAIMER).toContain("Not a substitute for professional medical");
+    expect(SUPPORT_EMAIL).toMatch(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
 
     for (const brandId of ["pawbridge", "auradeck"] as const) {
       const cfg = BRAND_CONFIGS[brandId];
       expect(cfg.tiers.length).toBeGreaterThanOrEqual(2);
+      expect(cfg.highlights.length).toBeGreaterThanOrEqual(3);
       for (const tier of cfg.tiers) {
         expect(tier.priceCents).toBeGreaterThan(0);
         expect(tier.originalPriceDisplay).toBeTruthy();

@@ -55,6 +55,22 @@ export function CleanModeProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+function useIsBrandDomain(): boolean {
+  const [isBrandDomain, setIsBrandDomain] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (resolveBrandForHost(window.location.hostname) !== null) {
+        setIsBrandDomain(true);
+      }
+    } catch {
+      // ignore host resolution errors
+    }
+  }, []);
+
+  return isBrandDomain;
+}
+
 export function DemoModeBadge({
   isMock,
   isDark,
@@ -63,7 +79,8 @@ export function DemoModeBadge({
   isDark: boolean;
 }) {
   const isClean = useCleanMode();
-  if (!isMock || isClean) return null;
+  const isBrandDomain = useIsBrandDomain();
+  if (!isMock || isClean || isBrandDomain) return null;
 
   return (
     <span
@@ -80,17 +97,7 @@ export function DemoModeBadge({
 
 export function SwitchTrackLink() {
   const isClean = useCleanMode();
-  const [isBrandDomain, setIsBrandDomain] = useState(false);
-
-  useEffect(() => {
-    try {
-      if (resolveBrandForHost(window.location.hostname) !== null) {
-        setIsBrandDomain(true);
-      }
-    } catch {
-      // ignore host resolution errors
-    }
-  }, []);
+  const isBrandDomain = useIsBrandDomain();
 
   if (isClean || isBrandDomain) return null;
 

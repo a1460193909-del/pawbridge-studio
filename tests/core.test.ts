@@ -346,6 +346,22 @@ describe("Dual-Domain Host Routing (resolveBrandForHost)", () => {
     expect(resolveBrandForHost("localhost:3000", cfg)).toBeNull();
     expect(resolveBrandForHost("echo-oracle-git-main.vercel.app", cfg)).toBeNull();
   });
+
+  it("routes pawbridgeart.com domains by default without explicit env configuration", () => {
+    const prevPawUrl = process.env.NEXT_PUBLIC_PAWBRIDGE_URL;
+    delete process.env.NEXT_PUBLIC_PAWBRIDGE_URL;
+    try {
+      expect(resolveBrandForHost("www.pawbridgeart.com")).toBe("pawbridge");
+      expect(resolveBrandForHost("pawbridgeart.com")).toBe("pawbridge");
+      expect(resolveBrandForHost("localhost:3000")).toBeNull();
+    } finally {
+      if (prevPawUrl === undefined) {
+        delete process.env.NEXT_PUBLIC_PAWBRIDGE_URL;
+      } else {
+        process.env.NEXT_PUBLIC_PAWBRIDGE_URL = prevPawUrl;
+      }
+    }
+  });
 });
 
 describe("Creem.io Payment Helpers", () => {

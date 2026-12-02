@@ -33,7 +33,8 @@ export function resolveBrandForHost(
   if (!hostNorm) return null;
 
   const pawHost = normalizeHost(
-    config?.pawbridgeUrl ?? process.env.NEXT_PUBLIC_PAWBRIDGE_URL
+    config?.pawbridgeUrl ??
+      (process.env.NEXT_PUBLIC_PAWBRIDGE_URL || "https://www.pawbridgeart.com")
   );
   const auraHost = normalizeHost(
     config?.auradeckUrl ?? process.env.NEXT_PUBLIC_AURADECK_URL
