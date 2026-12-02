@@ -4,6 +4,10 @@ import { z } from "zod";
 import { WizardInputSchema, type OrderRecord } from "@/types/order";
 import { generateEmpatheticText } from "@/lib/ai/text-provider";
 import { generateWatermarkedPreviewImage } from "@/lib/ai/image-provider";
+import {
+  buildModerationPromptText,
+  moderatePromptWithCreem,
+} from "@/lib/payments/creem";
 import { createOrder, toPublicOrderDTO } from "@/lib/storage/order-store";
 import { recordFunnelEvent } from "@/lib/analytics/funnel-store";
 
@@ -31,6 +35,22 @@ export async function POST(request: Request) {
     }
 
     const input = parsed.data;
+    const orderId = crypto.randomUUID();
+    const moderation = await moderatePromptWithCreem({
+      prompt: buildModerationPromptText(input),
+      externalId: orderId,
+    });
+
+    if (!moderation.allowed) {
+      return NextResponse.json(
+        {
+          error:
+            "Your submission could not be processed because it violates our Acceptable Use & Content Safety Policy (illegal, abusive, and sexual/NSFW content is prohibited).",
+        },
+        { status: 400 }
+      );
+    }
+
     const textResult = await generateEmpatheticText(input);
     const { previewImageUrl } = await generateWatermarkedPreviewImage(
       input,
@@ -41,7 +61,7 @@ export async function POST(request: Request) {
     const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
     const order: OrderRecord = {
-      id: crypto.randomUUID(),
+      id: orderId,
       brand: input.brand,
       status: "preview",
       tierId: null,

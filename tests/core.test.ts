@@ -2,7 +2,13 @@ import crypto from "crypto";
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { verifyLemonSqueezySignature } from "@/lib/payments/lemonsqueezy";
-import { getCreemApiBaseUrl, verifyCreemSignature } from "@/lib/payments/creem";
+import {
+  buildModerationPromptText,
+  containsProhibitedContent,
+  getCreemApiBaseUrl,
+  moderatePromptWithCreem,
+  verifyCreemSignature,
+} from "@/lib/payments/creem";
 import { toPublicOrderDTO } from "@/lib/storage/order-store";
 import { createWatermarkedPreview } from "@/lib/ai/watermark";
 import { parseCleanModeParam, resolveCleanModeState } from "@/lib/clean-mode";
@@ -387,5 +393,41 @@ describe("Creem.io Payment Helpers", () => {
     expect(getCreemApiBaseUrl("creem_test_abc123")).toBe("https://test-api.creem.io");
     expect(getCreemApiBaseUrl("creem_live_abc123")).toBe("https://api.creem.io");
     expect(getCreemApiBaseUrl(undefined)).toBe("https://api.creem.io");
+  });
+
+  it("formats moderation prompts and blocks NSFW/prohibited content locally before AI generation", async () => {
+    const safePrompt = buildModerationPromptText({
+      brand: "pawbridge",
+      petName: "Barnaby",
+      speciesOrBreed: "Golden Retriever",
+      personalityQuirks: "Steals socks and naps in sunlit meadows",
+      favoriteMemory: "Sunset walks by the lake",
+      artStyle: "sunlit-meadow",
+      uploadedPhotos: ["/samples/paw-before.jpg"],
+    });
+    expect(safePrompt).toContain("Barnaby");
+    expect(safePrompt).toContain("Uploaded Reference Photos: 1");
+    expect(containsProhibitedContent(safePrompt)).toBe(false);
+
+    const nsfwResult = await moderatePromptWithCreem({
+      prompt: "Generate nsfw nude explicit scene",
+      externalId: "test_nsfw_01",
+    });
+    expect(nsfwResult.allowed).toBe(false);
+    expect(nsfwResult.decision).toBe("deny");
+
+    const prevKey = process.env.CREEM_API_KEY;
+    delete process.env.CREEM_API_KEY;
+    try {
+      const okResult = await moderatePromptWithCreem({
+        prompt: safePrompt,
+        externalId: "test_safe_01",
+      });
+      expect(okResult.allowed).toBe(true);
+    } finally {
+      if (prevKey !== undefined) {
+        process.env.CREEM_API_KEY = prevKey;
+      }
+    }
   });
 });

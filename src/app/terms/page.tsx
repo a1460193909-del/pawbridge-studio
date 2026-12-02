@@ -64,15 +64,41 @@ export default function TermsOfServicePage() {
 
       <section className="space-y-2">
         <h2 className="text-base font-semibold text-[#2A221C]">
-          4. User Content &amp; Acceptable Use
+          4. User Content, Acceptable Use &amp; Content Safety
         </h2>
         <p>
           You represent that you own or have permission to upload the photos
           and text submitted to PawBridge. You retain rights to your uploaded
           photos, and we grant you a personal, non-commercial license to print,
-          frame, share, and archive your unlocked digital keepsake assets. You
-          may not upload illegal, hateful, abusive, or infringing content, or
-          attempt to bypass watermarking or access controls.
+          frame, share, and archive your unlocked digital keepsake assets.
+        </p>
+        <p>
+          To keep PawBridge safe and compliant, you strictly agree{" "}
+          <strong>not</strong> to upload, submit prompts for, or generate any
+          content involving:
+        </p>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            <strong>Sexual or NSFW generation:</strong> nudity, pornography,
+            sexually explicit acts, adult/erotic depictions, or suggestive NSFW
+            imagery of any kind.
+          </li>
+          <li>
+            <strong>Illegal, hateful, or abusive content:</strong> child
+            exploitation or abuse, non-consensual imagery, extreme violence or
+            gore, hate speech, harassment, or self-harm promotion.
+          </li>
+          <li>
+            <strong>Abuse of platform controls:</strong> infringing third-party
+            rights, impersonation, or attempting to bypass content moderation,
+            watermarking, or access controls.
+          </li>
+        </ul>
+        <p>
+          Every text prompt and upload-driven image generation request is
+          automatically screened by our moderation pipeline (including
+          Creem&apos;s Content Moderation API) prior to AI generation. Prohibited
+          or NSFW submissions are blocked immediately.
         </p>
       </section>
 

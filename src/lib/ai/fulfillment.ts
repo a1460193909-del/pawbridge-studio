@@ -1,6 +1,11 @@
 import { getTierById } from "@/config/brands";
 import { generateHdAssetPack } from "@/lib/ai/image-provider";
 import { sendDeliveryEmail } from "@/lib/email/resend";
+import {
+  buildModerationPromptText,
+  debitCreemGenerationCredits,
+  moderatePromptWithCreem,
+} from "@/lib/payments/creem";
 import { getOrderById, updateOrder } from "@/lib/storage/order-store";
 import { recordFunnelEvent } from "@/lib/analytics/funnel-store";
 import type { OrderRecord } from "@/types/order";
@@ -9,6 +14,7 @@ export interface FulfillmentParams {
   orderId: string;
   tierId?: string | null;
   customerEmail?: string | null;
+  creemCustomerId?: string | null;
   paymentProvider: "creem" | "lemonsqueezy" | "mock";
   externalOrderId?: string | null;
   amountCents?: number | null;
@@ -43,6 +49,32 @@ export async function fulfillPaidOrder(
   });
 
   try {
+    const moderation = await moderatePromptWithCreem({
+      prompt: buildModerationPromptText(existing.inputPayload),
+      externalId: `fulfill_${existing.id}`,
+    });
+
+    if (!moderation.allowed) {
+      await updateOrder(existing.id, { status: "failed" });
+      throw new Error(
+        moderation.reason ||
+          "Content blocked by Acceptable Use & Moderation Policy"
+      );
+    }
+
+    if (
+      params.paymentProvider === "creem" &&
+      params.creemCustomerId &&
+      moderation.moderationId
+    ) {
+      await debitCreemGenerationCredits({
+        customerId: params.creemCustomerId,
+        amount: assetCount,
+        reference: existing.id,
+        moderationId: moderation.moderationId,
+      });
+    }
+
     const hdAssets = await generateHdAssetPack(
       existing.inputPayload,
       assetCount,

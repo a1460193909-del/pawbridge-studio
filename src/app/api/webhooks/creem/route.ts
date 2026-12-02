@@ -20,6 +20,7 @@ interface CreemWebhookPayload {
     request_id?: string;
     amount?: number;
     customer?: {
+      id?: string;
       email?: string;
     };
     order?: {
@@ -63,6 +64,7 @@ export async function POST(req: Request) {
       obj.metadata?.order_id ?? obj.metadata?.orderId ?? obj.request_id;
     const tierId = obj.metadata?.tier_id ?? obj.metadata?.tierId ?? null;
     const customerEmail = obj.customer?.email ?? null;
+    const creemCustomerId = obj.customer?.id ?? null;
     const externalOrderId = obj.order?.id ?? obj.id ?? payload.id ?? null;
     const amountCents =
       typeof obj.order?.amount === "number"
@@ -82,6 +84,7 @@ export async function POST(req: Request) {
       orderId,
       tierId,
       customerEmail,
+      creemCustomerId,
       paymentProvider: "creem",
       externalOrderId,
       amountCents,

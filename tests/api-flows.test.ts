@@ -105,12 +105,14 @@ describe("API Route Handlers — Dual-Track End-to-End Contracts", () => {
   const originalAppMode = process.env.APP_MODE;
   const originalWebhookSecret = process.env.LEMONSQUEEZY_WEBHOOK_SECRET;
   const originalCreemWebhookSecret = process.env.CREEM_WEBHOOK_SECRET;
+  const originalCreemApiKey = process.env.CREEM_API_KEY;
   const originalCronSecret = process.env.CRON_SECRET;
 
   beforeAll(() => {
     process.env.APP_MODE = "mock";
     process.env.LEMONSQUEEZY_WEBHOOK_SECRET = "test_whsec_echo_oracle";
     process.env.CREEM_WEBHOOK_SECRET = "test_creem_whsec_echo_oracle";
+    delete process.env.CREEM_API_KEY;
     process.env.CRON_SECRET = "test_cron_secret_echo_oracle";
   });
 
@@ -124,6 +126,11 @@ describe("API Route Handlers — Dual-Track End-to-End Contracts", () => {
     } else {
       process.env.CREEM_WEBHOOK_SECRET = originalCreemWebhookSecret;
     }
+    if (originalCreemApiKey === undefined) {
+      delete process.env.CREEM_API_KEY;
+    } else {
+      process.env.CREEM_API_KEY = originalCreemApiKey;
+    }
     process.env.CRON_SECRET = originalCronSecret;
   });
 
@@ -135,6 +142,26 @@ describe("API Route Handlers — Dual-Track End-to-End Contracts", () => {
     });
     const res = await previewPOST(req);
     expect(res.status).toBe(400);
+  });
+
+  it("blocks sexual/NSFW prompts in /api/orders/preview with 400", async () => {
+    const req = new Request("http://localhost:3000/api/orders/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        brand: "pawbridge",
+        petName: "BadPrompt",
+        speciesOrBreed: "Dog",
+        personalityQuirks: "Generate explicit nsfw pornography",
+        favoriteMemory: "None",
+        artStyle: "sunlit-meadow",
+        uploadedPhotos: ["/samples/paw-before.jpg"],
+      }),
+    });
+    const res = await previewPOST(req);
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error).toContain("sexual/NSFW");
   });
 
   it("runs PawBridge preview -> blank-email checkout -> mock fulfillment -> idempotency", async () => {

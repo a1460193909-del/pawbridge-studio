@@ -1,11 +1,57 @@
 import crypto from "crypto";
 import type { PricingTier } from "@/config/brands";
-import type { BrandId } from "@/types/order";
+import type { BrandId, WizardInput } from "@/types/order";
 import { getAppUrl, isLiveMode } from "@/lib/utils";
 
 export interface CreemCheckoutResult {
   checkoutUrl: string;
   provider: "creem";
+}
+
+export interface CreemModerationResult {
+  allowed: boolean;
+  decision: "allow" | "flag" | "deny";
+  moderationId: string | null;
+  provider: "creem" | "local";
+  reason?: string;
+}
+
+const PROHIBITED_CONTENT_PATTERN =
+  /\b(nsfw|porn|pornography|xxx|nude|nudity|naked|erotic|explicit\s+sex|sexual\s+act|hentai|fetish|bdsm|bestiality|zoophilia|csam|child\s+porn|rape|suicide|self-harm|beheading|gore)\b/i;
+
+/**
+ * Formats user wizard inputs into a plain screening prompt for Creem Moderation API.
+ */
+export function buildModerationPromptText(input: WizardInput): string {
+  if (input.brand === "pawbridge") {
+    return [
+      `AI Pet Memorial Portrait (${input.artStyle})`,
+      `Pet Name: ${input.petName}`,
+      `Species/Breed: ${input.speciesOrBreed || "Companion pet"}`,
+      `Quirks & Personality: ${input.personalityQuirks}`,
+      input.favoriteMemory ? `Favorite Memory: ${input.favoriteMemory}` : null,
+      `Uploaded Reference Photos: ${input.uploadedPhotos.length}`,
+    ]
+      .filter(Boolean)
+      .join(" | ");
+  }
+
+  return [
+    `Art Nouveau Oracle Card (${input.artStyle})`,
+    `Mood: ${input.mood}`,
+    `Focus Area: ${input.focusArea}`,
+    input.seekerName ? `Seeker: ${input.seekerName}` : null,
+    `Reflection: ${input.dilemma}`,
+  ]
+    .filter(Boolean)
+    .join(" | ");
+}
+
+/**
+ * Local fail-fast check for explicit sexual, NSFW, or illegal terms.
+ */
+export function containsProhibitedContent(text: string): boolean {
+  return PROHIBITED_CONTENT_PATTERN.test(text);
 }
 
 /**
@@ -99,4 +145,165 @@ export async function createCreemCheckoutSession(params: {
     checkoutUrl: data.checkout_url,
     provider: "creem",
   };
+}
+
+/**
+ * Screens user generation prompts via Creem's mandatory Content Moderation API
+ * (`POST /v1/moderation/prompt`) before running text/image AI generation.
+ */
+export async function moderatePromptWithCreem(params: {
+  prompt: string;
+  externalId?: string;
+}): Promise<CreemModerationResult> {
+  if (!params.prompt.trim() || containsProhibitedContent(params.prompt)) {
+    return {
+      allowed: false,
+      decision: "deny",
+      moderationId: null,
+      provider: "local",
+      reason: "Prohibited or NSFW content detected.",
+    };
+  }
+
+  const apiKey = process.env.CREEM_API_KEY;
+  if (!apiKey) {
+    return {
+      allowed: true,
+      decision: "allow",
+      moderationId: null,
+      provider: "local",
+    };
+  }
+
+  const baseUrl = getCreemApiBaseUrl(apiKey);
+  const response = await fetch(`${baseUrl}/v1/moderation/prompt`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": apiKey,
+    },
+    body: JSON.stringify({
+      prompt: params.prompt,
+      ...(params.externalId ? { external_id: params.externalId } : {}),
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    console.error("[creem:moderation] API error:", response.status, errText);
+    return {
+      allowed: false,
+      decision: "deny",
+      moderationId: null,
+      provider: "creem",
+      reason: `Moderation check unavailable (${response.status})`,
+    };
+  }
+
+  const data = (await response.json()) as {
+    id?: string;
+    decision?: "allow" | "flag" | "deny";
+  };
+  const decision = data.decision ?? "deny";
+
+  if (decision !== "allow") {
+    return {
+      allowed: false,
+      decision,
+      moderationId: data.id ?? null,
+      provider: "creem",
+      reason: "Submission flagged by content moderation policy.",
+    };
+  }
+
+  return {
+    allowed: true,
+    decision: "allow",
+    moderationId: data.id ?? null,
+    provider: "creem",
+  };
+}
+
+interface CreemCreditAccount {
+  id: string;
+  customer_id?: string;
+  name?: string;
+}
+
+/**
+ * Debits purchased AI generation credits from a buyer's Creem Customer Credits
+ * wallet (`cca_*`), attaching the mandatory `moderation_id` for audit compliance.
+ */
+export async function debitCreemGenerationCredits(params: {
+  customerId: string;
+  amount: number;
+  reference: string;
+  moderationId: string;
+}): Promise<{ debited: boolean; accountId?: string }> {
+  const apiKey = process.env.CREEM_API_KEY;
+  if (!apiKey || !params.customerId || !params.moderationId) {
+    return { debited: false };
+  }
+
+  const baseUrl = getCreemApiBaseUrl(apiKey);
+  const listRes = await fetch(`${baseUrl}/v1/customer-credits/accounts`, {
+    method: "GET",
+    headers: {
+      "x-api-key": apiKey,
+    },
+  });
+
+  if (!listRes.ok) {
+    const errText = await listRes.text();
+    throw new Error(
+      `Creem credit accounts lookup failed: ${listRes.status} ${errText}`
+    );
+  }
+
+  const rawList = (await listRes.json()) as
+    | CreemCreditAccount[]
+    | { items?: CreemCreditAccount[]; data?: CreemCreditAccount[] };
+  const accounts = Array.isArray(rawList)
+    ? rawList
+    : rawList.items ?? rawList.data ?? [];
+
+  const matchingAccounts = accounts.filter(
+    (acc) => acc.customer_id === params.customerId && acc.id?.startsWith("cca_")
+  );
+  const targetAccount =
+    matchingAccounts.find((acc) => acc.name === "generation") ??
+    matchingAccounts[0];
+
+  if (!targetAccount) {
+    console.warn(
+      `[creem:credits] No Customer Credits account (cca_*) found for customer ${params.customerId}`
+    );
+    return { debited: false };
+  }
+
+  const debitRes = await fetch(
+    `${baseUrl}/v1/customer-credits/accounts/${targetAccount.id}/debit`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        amount: String(params.amount),
+        reference: params.reference,
+        idempotency_key: `debit-${params.reference}`,
+        moderation_id: params.moderationId,
+      }),
+    }
+  );
+
+  if (!debitRes.ok) {
+    const errText = await debitRes.text();
+    throw new Error(
+      `Creem credit debit failed: ${debitRes.status} ${errText}`
+    );
+  }
+
+  return { debited: true, accountId: targetAccount.id };
 }
