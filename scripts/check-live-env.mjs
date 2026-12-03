@@ -43,10 +43,13 @@ const GROUPS = [
     ],
   },
   {
-    name: "AI Generation (Fal.ai + Claude / OpenAI)",
+    name: "AI Generation (OpenRouter Alipay Gateway or Fal.ai + Claude / OpenAI)",
     items: [
-      { key: "FAL_KEY" },
-      { key: "ANTHROPIC_API_KEY", orKey: "OPENAI_API_KEY" },
+      { key: "OPENROUTER_API_KEY", orKey: "FAL_KEY" },
+      {
+        key: "OPENROUTER_API_KEY",
+        orKey: "ANTHROPIC_API_KEY",
+      },
     ],
   },
   {

@@ -14,7 +14,7 @@ export interface GeneratedTextResult {
   cardTitle?: string;
   previewExcerpt: string;
   fullText: string;
-  provider: "anthropic" | "openai" | "mock";
+  provider: "openrouter" | "anthropic" | "openai" | "mock";
 }
 
 function generateMockPawBridgeLetter(input: PawBridgeInput): GeneratedTextResult {
@@ -149,7 +149,68 @@ export async function generateEmpatheticText(
       ? buildPawBridgeUserPrompt(input)
       : buildAuraDeckUserPrompt(input);
 
-  // Primary: Anthropic Claude 3.7 Sonnet
+  // Primary unified gateway (Alipay-friendly): OpenRouter
+  if (process.env.OPENROUTER_API_KEY) {
+    try {
+      const response = await fetch(
+        "https://openrouter.ai/api/v1/chat/completions",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://www.pawbridgeart.com",
+            "X-Title": "PawBridge",
+          },
+          body: JSON.stringify({
+            model:
+              process.env.OPENROUTER_TEXT_MODEL || "anthropic/claude-3.7-sonnet",
+            temperature: 0.85,
+            max_tokens: 900,
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: userPrompt },
+            ],
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        const errText = await response.text();
+        console.error(
+          "[text-provider] OpenRouter HTTP error:",
+          response.status,
+          errText
+        );
+      } else {
+        const completion = (await response.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const rawText =
+          completion.choices?.[0]?.message?.content?.trim() ?? "";
+        if (rawText) {
+          if (input.brand === "auradeck") {
+            return parseAuraJson(rawText, {
+              ...mockResult,
+              provider: "openrouter",
+            });
+          }
+          return {
+            previewExcerpt: extractTeaserExcerpt(rawText),
+            fullText: rawText,
+            provider: "openrouter",
+          };
+        }
+      }
+    } catch (err) {
+      console.error(
+        "[text-provider] OpenRouter call failed, checking fallback:",
+        err
+      );
+    }
+  }
+
+  // Secondary: Anthropic Claude 3.7 Sonnet
   if (process.env.ANTHROPIC_API_KEY) {
     try {
       const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });

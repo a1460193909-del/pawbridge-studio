@@ -7,10 +7,13 @@ export async function GET() {
       process.env.NEXT_PUBLIC_SUPABASE_URL &&
         process.env.SUPABASE_SERVICE_ROLE_KEY
     ),
-    fal: Boolean(process.env.FAL_KEY),
+    fal: Boolean(process.env.FAL_KEY || process.env.OPENROUTER_API_KEY),
     llm: Boolean(
-      process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY
+      process.env.ANTHROPIC_API_KEY ||
+        process.env.OPENAI_API_KEY ||
+        process.env.OPENROUTER_API_KEY
     ),
+    openrouter: Boolean(process.env.OPENROUTER_API_KEY),
     creem: Boolean(
       process.env.CREEM_API_KEY &&
         process.env.CREEM_WEBHOOK_SECRET &&

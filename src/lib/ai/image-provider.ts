@@ -1,6 +1,7 @@
 import { fal } from "@fal-ai/client";
-import type { GeneratedAsset, WizardInput } from "@/types/order";
-import { isLiveMode } from "@/lib/utils";
+import { createClient } from "@supabase/supabase-js";
+import type { BrandId, GeneratedAsset, WizardInput } from "@/types/order";
+import { getAppUrl, isLiveMode } from "@/lib/utils";
 import {
   PAWBRIDGE_SCENE_SPECS,
   buildAuraDeckImagePrompt,
@@ -67,6 +68,183 @@ async function generateFalSingleImage(
   }
 }
 
+/**
+ * Extracts a generated image URL or data URI from an OpenRouter chat completion response.
+ */
+export function extractOpenRouterImageUrl(data: unknown): string | null {
+  if (!data || typeof data !== "object") return null;
+  const payload = data as {
+    choices?: Array<{
+      message?: {
+        images?: Array<{
+          url?: string;
+          image_url?: { url?: string };
+        }>;
+        content?:
+          | string
+          | Array<{
+              type?: string;
+              image_url?: { url?: string };
+            }>;
+      };
+    }>;
+  };
+
+  const msg = payload.choices?.[0]?.message;
+  if (!msg) return null;
+
+  const firstImage = msg.images?.[0];
+  if (firstImage?.image_url?.url) return firstImage.image_url.url;
+  if (firstImage?.url) return firstImage.url;
+
+  if (Array.isArray(msg.content)) {
+    const part = msg.content.find(
+      (item) => item?.type === "image_url" && Boolean(item.image_url?.url)
+    );
+    if (part?.image_url?.url) return part.image_url.url;
+  }
+
+  return null;
+}
+
+function normalizeReferenceUrl(ref: string, brand: BrandId): string {
+  if (
+    ref.startsWith("data:image/") ||
+    ref.startsWith("http://") ||
+    ref.startsWith("https://")
+  ) {
+    return ref;
+  }
+  const base = getAppUrl(brand);
+  const origin =
+    base !== "http://localhost:3000"
+      ? base
+      : process.env.VERCEL_URL
+        ? `https://${process.env.VERCEL_URL}`
+        : base;
+  return `${origin}/${ref.replace(/^\/+/, "")}`;
+}
+
+async function generateOpenRouterSingleImage(
+  prompt: string,
+  brand: BrandId,
+  referenceImageUrl?: string
+): Promise<string | null> {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey) return null;
+
+  try {
+    const content = referenceImageUrl
+      ? [
+          { type: "text", text: prompt },
+          {
+            type: "image_url",
+            image_url: { url: normalizeReferenceUrl(referenceImageUrl, brand) },
+          },
+        ]
+      : prompt;
+
+    const response = await fetch(
+      "https://openrouter.ai/api/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "https://www.pawbridgeart.com",
+          "X-Title": "PawBridge",
+        },
+        body: JSON.stringify({
+          model:
+            process.env.OPENROUTER_IMAGE_MODEL ||
+            "google/gemini-2.5-flash-image",
+          modalities: ["image", "text"],
+          messages: [{ role: "user", content }],
+        }),
+      }
+    );
+
+    if (!response.ok) {
+      const errText = await response.text();
+      console.error(
+        "[image-provider] OpenRouter HTTP error:",
+        response.status,
+        errText
+      );
+      return null;
+    }
+
+    const data = await response.json();
+    return extractOpenRouterImageUrl(data);
+  } catch (err) {
+    console.error("[image-provider] OpenRouter generation failed:", err);
+    return null;
+  }
+}
+
+async function generateLiveSingleImage(
+  prompt: string,
+  brand: BrandId,
+  referenceImageUrl?: string
+): Promise<string | null> {
+  if (process.env.FAL_KEY) {
+    const falUrl = await generateFalSingleImage(prompt, referenceImageUrl);
+    if (falUrl) return falUrl;
+  }
+  if (process.env.OPENROUTER_API_KEY) {
+    return generateOpenRouterSingleImage(prompt, brand, referenceImageUrl);
+  }
+  return null;
+}
+
+async function uploadGeneratedImageIfPossible(
+  imageUrl: string,
+  orderId: string | undefined,
+  assetId: string
+): Promise<string> {
+  if (!orderId || !imageUrl.startsWith("data:image/") || !isLiveMode()) {
+    return imageUrl;
+  }
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey) return imageUrl;
+
+  const match = imageUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) return imageUrl;
+
+  const [, mimeType, base64Data] = match;
+  const rawExt = mimeType.split("/")[1] || "png";
+  const ext = rawExt === "jpeg" ? "jpg" : rawExt.replace(/[^a-z0-9]/gi, "");
+  const objectPath = `${orderId}/${assetId}.${ext}`;
+
+  try {
+    const supabase = createClient(supabaseUrl, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const buffer = Buffer.from(base64Data, "base64");
+    const { error } = await supabase.storage
+      .from("generated-assets")
+      .upload(objectPath, buffer, {
+        contentType: mimeType,
+        upsert: true,
+      });
+
+    if (error) {
+      console.warn("[image-provider] Supabase Storage upload failed:", error.message);
+      return imageUrl;
+    }
+
+    const { data } = supabase.storage
+      .from("generated-assets")
+      .getPublicUrl(objectPath);
+    return data?.publicUrl || imageUrl;
+  } catch (err) {
+    console.warn("[image-provider] Failed uploading image to Supabase:", err);
+    return imageUrl;
+  }
+}
+
 function getMockPreviewSource(input: WizardInput): string {
   if (input.brand === "pawbridge") {
     const idx =
@@ -98,14 +276,18 @@ export async function generateWatermarkedPreviewImage(
 ): Promise<{ previewImageUrl: string; baseSourceUrl: string }> {
   let baseSource = getMockPreviewSource(input);
 
-  if (isLiveMode() && process.env.FAL_KEY) {
+  const hasLiveImageProvider = Boolean(
+    process.env.FAL_KEY || process.env.OPENROUTER_API_KEY
+  );
+
+  if (isLiveMode() && hasLiveImageProvider) {
     const prompt =
       input.brand === "pawbridge"
         ? buildPawBridgeImagePrompt(input, PAWBRIDGE_SCENE_SPECS[0].promptFragment)
         : buildAuraDeckImagePrompt(input, cardTitle);
     const reference =
       input.brand === "pawbridge" ? input.uploadedPhotos[0] : undefined;
-    const liveUrl = await generateFalSingleImage(prompt, reference);
+    const liveUrl = await generateLiveSingleImage(prompt, input.brand, reference);
     if (liveUrl) {
       baseSource = liveUrl;
     }
@@ -124,20 +306,34 @@ export async function generateWatermarkedPreviewImage(
 export async function generateHdAssetPack(
   input: WizardInput,
   assetCount: number,
-  cardTitle = "The Still Water Lotus"
+  cardTitle = "The Still Water Lotus",
+  orderId?: string
 ): Promise<GeneratedAsset[]> {
+  const hasLiveImageProvider = Boolean(
+    process.env.FAL_KEY || process.env.OPENROUTER_API_KEY
+  );
+
   if (input.brand === "pawbridge") {
     const scenes = PAWBRIDGE_SCENE_SPECS.slice(0, Math.max(4, Math.min(assetCount, 8)));
 
-    if (isLiveMode() && process.env.FAL_KEY) {
+    if (isLiveMode() && hasLiveImageProvider) {
       const results = await Promise.all(
         scenes.map(async (scene, idx) => {
+          const assetId = `asset-${idx + 1}`;
           const prompt = buildPawBridgeImagePrompt(input, scene.promptFragment);
-          const url =
-            (await generateFalSingleImage(prompt, input.uploadedPhotos[0])) ||
-            MOCK_PAW_SAMPLES[idx % MOCK_PAW_SAMPLES.length].url;
+          const rawUrl =
+            (await generateLiveSingleImage(
+              prompt,
+              input.brand,
+              input.uploadedPhotos[0]
+            )) || MOCK_PAW_SAMPLES[idx % MOCK_PAW_SAMPLES.length].url;
+          const url = await uploadGeneratedImageIfPossible(
+            rawUrl,
+            orderId,
+            assetId
+          );
           return {
-            id: `asset-${idx + 1}`,
+            id: assetId,
             title: `${input.petName} · ${scene.title}`,
             sceneLabel: scene.sceneLabel,
             url,
@@ -172,15 +368,21 @@ export async function generateHdAssetPack(
     { label: "Keepsake Altar Print", note: "high-contrast gold foil print-ready ceremonial artwork" },
   ].slice(0, Math.max(3, Math.min(assetCount, 4)));
 
-  if (isLiveMode() && process.env.FAL_KEY) {
+  if (isLiveMode() && hasLiveImageProvider) {
     return Promise.all(
       auraVariants.map(async (variant, idx) => {
+        const assetId = `aura-${idx + 1}`;
         const prompt = buildAuraDeckImagePrompt(input, cardTitle, variant.note);
-        const url =
-          (await generateFalSingleImage(prompt)) ||
+        const rawUrl =
+          (await generateLiveSingleImage(prompt, input.brand)) ||
           MOCK_AURA_SAMPLES[idx % MOCK_AURA_SAMPLES.length].url;
+        const url = await uploadGeneratedImageIfPossible(
+          rawUrl,
+          orderId,
+          assetId
+        );
         return {
-          id: `aura-${idx + 1}`,
+          id: assetId,
           title: `${cardTitle} · ${variant.label}`,
           sceneLabel: variant.label,
           url,

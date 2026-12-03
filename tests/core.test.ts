@@ -11,6 +11,7 @@ import {
 } from "@/lib/payments/creem";
 import { toPublicOrderDTO } from "@/lib/storage/order-store";
 import { createWatermarkedPreview } from "@/lib/ai/watermark";
+import { extractOpenRouterImageUrl } from "@/lib/ai/image-provider";
 import { parseCleanModeParam, resolveCleanModeState } from "@/lib/clean-mode";
 import { normalizeSource, summarizeFunnelEvents } from "@/lib/analytics/funnel-store";
 import { normalizeHost, resolveBrandForHost } from "@/lib/domain-routing";
@@ -429,5 +430,47 @@ describe("Creem.io Payment Helpers", () => {
         process.env.CREEM_API_KEY = prevKey;
       }
     }
+  });
+});
+
+describe("OpenRouter Unified AI Helpers", () => {
+  it("extracts image data URLs from message.images or content blocks safely", () => {
+    expect(
+      extractOpenRouterImageUrl({
+        choices: [
+          {
+            message: {
+              images: [
+                {
+                  type: "image_url",
+                  image_url: { url: "data:image/png;base64,iVBORw0KGgo=" },
+                },
+              ],
+            },
+          },
+        ],
+      })
+    ).toBe("data:image/png;base64,iVBORw0KGgo=");
+
+    expect(
+      extractOpenRouterImageUrl({
+        choices: [
+          {
+            message: {
+              content: [
+                { type: "text", text: "ok" },
+                {
+                  type: "image_url",
+                  image_url: { url: "https://cdn.example.com/out.jpg" },
+                },
+              ],
+            },
+          },
+        ],
+      })
+    ).toBe("https://cdn.example.com/out.jpg");
+
+    expect(extractOpenRouterImageUrl(null)).toBeNull();
+    expect(extractOpenRouterImageUrl({ choices: [] })).toBeNull();
   });
 });

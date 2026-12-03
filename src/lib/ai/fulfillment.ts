@@ -78,7 +78,8 @@ export async function fulfillPaidOrder(
     const hdAssets = await generateHdAssetPack(
       existing.inputPayload,
       assetCount,
-      existing.cardTitle
+      existing.cardTitle,
+      existing.id
     );
 
     const completed = await updateOrder(existing.id, {

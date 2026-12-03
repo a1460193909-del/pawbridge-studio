@@ -13,7 +13,6 @@ import {
   Mail,
   ShieldCheck,
   Sparkles,
-  Star,
   Upload,
   X,
 } from "lucide-react";
@@ -766,14 +765,9 @@ export function CreationWizard({
                     }`}
                   >
                     <span className="inline-flex items-center gap-1.5 font-medium">
-                      <span className="inline-flex items-center text-amber-400">
-                        <Star className="h-3 w-3 fill-current" />
-                      </span>
+                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
                       <span>
-                        4.9/5 ·{" "}
-                        {isPaw
-                          ? "14,200+ pets remembered"
-                          : "28,600+ cards drawn"}
+                        Watermark-free 3000×3000px HD · 7-day private vault
                       </span>
                     </span>
                     <span
