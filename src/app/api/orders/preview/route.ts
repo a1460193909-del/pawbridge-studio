@@ -6,6 +6,7 @@ import { generateEmpatheticText } from "@/lib/ai/text-provider";
 import { generateWatermarkedPreviewImage } from "@/lib/ai/image-provider";
 import {
   buildModerationPromptText,
+  ensureAndDebitCreemPreviewCredit,
   moderatePromptWithCreem,
 } from "@/lib/payments/creem";
 import { createOrder, toPublicOrderDTO } from "@/lib/storage/order-store";
@@ -49,6 +50,13 @@ export async function POST(request: Request) {
         },
         { status: 400 }
       );
+    }
+
+    if (moderation.provider === "creem" && moderation.moderationId) {
+      await ensureAndDebitCreemPreviewCredit({
+        orderId,
+        moderationId: moderation.moderationId,
+      });
     }
 
     const textResult = await generateEmpatheticText(input);

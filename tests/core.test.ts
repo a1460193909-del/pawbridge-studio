@@ -5,6 +5,7 @@ import { verifyLemonSqueezySignature } from "@/lib/payments/lemonsqueezy";
 import {
   buildModerationPromptText,
   containsProhibitedContent,
+  ensureAndDebitCreemPreviewCredit,
   getCreemApiBaseUrl,
   moderatePromptWithCreem,
   verifyCreemSignature,
@@ -484,5 +485,61 @@ describe("OpenRouter Unified AI Helpers", () => {
 
     expect(extractOpenRouterImageUrl(null)).toBeNull();
     expect(extractOpenRouterImageUrl({ choices: [] })).toBeNull();
+  });
+
+  it("debits preview generation wallet with moderation_id for Creem Steps 6-7", async () => {
+    const prevKey = process.env.CREEM_API_KEY;
+    const prevFetch = globalThis.fetch;
+    const calls: Array<{ url: string; method?: string; body?: string }> = [];
+
+    process.env.CREEM_API_KEY = "creem_live_test_mock_key";
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      calls.push({
+        url,
+        method: init?.method,
+        body: typeof init?.body === "string" ? init.body : undefined,
+      });
+
+      if (url.endsWith("/v1/customer-credits/accounts") && init?.method === "GET") {
+        return new Response(
+          JSON.stringify({
+            items: [{ id: "cca_test123", name: "generation", customer_id: "cust_01" }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      if (url.endsWith("/v1/customer-credits/accounts/cca_test123/debit")) {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      return new Response("Not found", { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const result = await ensureAndDebitCreemPreviewCredit({
+        orderId: "ord_preview_01",
+        moderationId: "mod_abc123",
+      });
+      expect(result).toEqual({ debited: true, accountId: "cca_test123" });
+      expect(calls).toHaveLength(2);
+      expect(calls[1].method).toBe("POST");
+      expect(JSON.parse(calls[1].body || "{}")).toMatchObject({
+        amount: "1",
+        reference: "ord_preview_01",
+        moderation_id: "mod_abc123",
+      });
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevKey === undefined) {
+        delete process.env.CREEM_API_KEY;
+      } else {
+        process.env.CREEM_API_KEY = prevKey;
+      }
+    }
   });
 });

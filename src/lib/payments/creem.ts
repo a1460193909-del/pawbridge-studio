@@ -230,6 +230,210 @@ interface CreemCreditAccount {
   name?: string;
 }
 
+interface CreemCustomer {
+  id: string;
+  email?: string;
+}
+
+function extractCreemList<T>(raw: unknown): T[] {
+  if (!raw || typeof raw !== "object") return [];
+  if (Array.isArray(raw)) return raw as T[];
+  const record = raw as { items?: T[]; data?: T[]; id?: string };
+  if (Array.isArray(record.items)) return record.items;
+  if (Array.isArray(record.data)) return record.data;
+  if (typeof record.id === "string") return [raw as T];
+  return [];
+}
+
+async function postCreemDebit(params: {
+  baseUrl: string;
+  apiKey: string;
+  accountId: string;
+  amount: number;
+  reference: string;
+  idempotencyKey: string;
+  moderationId: string;
+}): Promise<Response> {
+  return fetch(
+    `${params.baseUrl}/v1/customer-credits/accounts/${params.accountId}/debit`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": params.apiKey,
+      },
+      body: JSON.stringify({
+        amount: String(params.amount),
+        reference: params.reference,
+        idempotency_key: params.idempotencyKey,
+        moderation_id: params.moderationId,
+      }),
+    }
+  );
+}
+
+async function findOrCreatePreviewGenerationAccount(
+  baseUrl: string,
+  apiKey: string
+): Promise<string> {
+  const accListRes = await fetch(`${baseUrl}/v1/customer-credits/accounts`, {
+    method: "GET",
+    headers: { "x-api-key": apiKey },
+  });
+
+  if (accListRes.ok) {
+    const accounts = extractCreemList<CreemCreditAccount>(
+      await accListRes.json()
+    );
+    const existing =
+      accounts.find(
+        (acc) => acc.name === "generation" && acc.id?.startsWith("cca_")
+      ) ?? accounts.find((acc) => acc.id?.startsWith("cca_"));
+    if (existing?.id) {
+      return existing.id;
+    }
+  }
+
+  const previewEmail =
+    process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "a1460193909@gmail.com";
+  let customerId: string | undefined;
+
+  const lookupRes = await fetch(
+    `${baseUrl}/v1/customers?email=${encodeURIComponent(previewEmail)}`,
+    {
+      method: "GET",
+      headers: { "x-api-key": apiKey },
+    }
+  );
+  if (lookupRes.ok) {
+    const found = extractCreemList<CreemCustomer>(await lookupRes.json());
+    customerId = found.find((c) => c.id?.startsWith("cust_"))?.id;
+  }
+
+  if (!customerId) {
+    const createCustRes = await fetch(`${baseUrl}/v1/customers`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        email: previewEmail,
+        name: "PawBridge Preview Wallet",
+        external_id: "pawbridge_preview_wallet",
+      }),
+    });
+
+    if (createCustRes.ok) {
+      const custData = (await createCustRes.json()) as { id?: string };
+      customerId = custData.id;
+    } else {
+      const fallbackRes = await fetch(`${baseUrl}/v1/customers`, {
+        method: "GET",
+        headers: { "x-api-key": apiKey },
+      });
+      if (fallbackRes.ok) {
+        const list = extractCreemList<CreemCustomer>(await fallbackRes.json());
+        customerId = list.find((c) => c.id?.startsWith("cust_"))?.id;
+      }
+      if (!customerId) {
+        const errText = await createCustRes.text();
+        throw new Error(
+          `Creem customer setup failed: ${createCustRes.status} ${errText}`
+        );
+      }
+    }
+  }
+
+  const createAccRes = await fetch(`${baseUrl}/v1/customer-credits/accounts`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": apiKey,
+    },
+    body: JSON.stringify({
+      customer_id: customerId,
+      name: "generation",
+      unit_label: "credits",
+      initial_balance: "100",
+    }),
+  });
+
+  if (!createAccRes.ok) {
+    const errText = await createAccRes.text();
+    throw new Error(
+      `Creem credit account creation failed: ${createAccRes.status} ${errText}`
+    );
+  }
+
+  const createdAcc = (await createAccRes.json()) as { id?: string };
+  if (!createdAcc?.id) {
+    throw new Error("Creem credit account creation returned no id");
+  }
+  return createdAcc.id;
+}
+
+/**
+ * Completes Creem Gen-AI Step 7 on free preview generations by ensuring a
+ * `generation` wallet exists and debiting 1 free credit linked to `moderationId`.
+ */
+export async function ensureAndDebitCreemPreviewCredit(params: {
+  orderId: string;
+  moderationId: string;
+}): Promise<{ debited: boolean; accountId: string | null }> {
+  const apiKey = process.env.CREEM_API_KEY;
+  if (!apiKey || !params.moderationId) {
+    return { debited: false, accountId: null };
+  }
+
+  const baseUrl = getCreemApiBaseUrl(apiKey);
+  const accountId = await findOrCreatePreviewGenerationAccount(baseUrl, apiKey);
+
+  let debitRes = await postCreemDebit({
+    baseUrl,
+    apiKey,
+    accountId,
+    amount: 1,
+    reference: params.orderId,
+    idempotencyKey: `preview-debit-${params.orderId}`,
+    moderationId: params.moderationId,
+  });
+
+  if (debitRes.status === 422) {
+    await fetch(`${baseUrl}/v1/customer-credits/accounts/${accountId}/credit`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        amount: "100",
+        reference: `refill-${params.orderId}`,
+        idempotency_key: `refill-${params.orderId}`,
+      }),
+    });
+
+    debitRes = await postCreemDebit({
+      baseUrl,
+      apiKey,
+      accountId,
+      amount: 1,
+      reference: params.orderId,
+      idempotencyKey: `preview-debit-${params.orderId}`,
+      moderationId: params.moderationId,
+    });
+  }
+
+  if (!debitRes.ok) {
+    const errText = await debitRes.text();
+    throw new Error(
+      `Creem preview credit debit failed: ${debitRes.status} ${errText}`
+    );
+  }
+
+  return { debited: true, accountId };
+}
+
 /**
  * Debits purchased AI generation credits from a buyer's Creem Customer Credits
  * wallet (`cca_*`), attaching the mandatory `moderation_id` for audit compliance.
@@ -260,12 +464,7 @@ export async function debitCreemGenerationCredits(params: {
     );
   }
 
-  const rawList = (await listRes.json()) as
-    | CreemCreditAccount[]
-    | { items?: CreemCreditAccount[]; data?: CreemCreditAccount[] };
-  const accounts = Array.isArray(rawList)
-    ? rawList
-    : rawList.items ?? rawList.data ?? [];
+  const accounts = extractCreemList<CreemCreditAccount>(await listRes.json());
 
   const matchingAccounts = accounts.filter(
     (acc) => acc.customer_id === params.customerId && acc.id?.startsWith("cca_")
@@ -281,22 +480,15 @@ export async function debitCreemGenerationCredits(params: {
     return { debited: false };
   }
 
-  const debitRes = await fetch(
-    `${baseUrl}/v1/customer-credits/accounts/${targetAccount.id}/debit`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        amount: String(params.amount),
-        reference: params.reference,
-        idempotency_key: `debit-${params.reference}`,
-        moderation_id: params.moderationId,
-      }),
-    }
-  );
+  const debitRes = await postCreemDebit({
+    baseUrl,
+    apiKey,
+    accountId: targetAccount.id,
+    amount: params.amount,
+    reference: params.reference,
+    idempotencyKey: `debit-${params.reference}`,
+    moderationId: params.moderationId,
+  });
 
   if (!debitRes.ok) {
     const errText = await debitRes.text();
