@@ -164,7 +164,7 @@ export async function generateEmpatheticText(
           },
           body: JSON.stringify({
             model:
-              process.env.OPENROUTER_TEXT_MODEL || "anthropic/claude-3.7-sonnet",
+              process.env.OPENROUTER_TEXT_MODEL || "deepseek/deepseek-chat",
             temperature: 0.85,
             max_tokens: 900,
             messages: [

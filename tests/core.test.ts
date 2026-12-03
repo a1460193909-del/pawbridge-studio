@@ -470,6 +470,18 @@ describe("OpenRouter Unified AI Helpers", () => {
       })
     ).toBe("https://cdn.example.com/out.jpg");
 
+    expect(
+      extractOpenRouterImageUrl({
+        data: [{ url: "https://cdn.example.com/flux.jpg" }],
+      })
+    ).toBe("https://cdn.example.com/flux.jpg");
+
+    expect(
+      extractOpenRouterImageUrl({
+        data: [{ b64_json: "iVBORw0KGgo=" }],
+      })
+    ).toBe("data:image/png;base64,iVBORw0KGgo=");
+
     expect(extractOpenRouterImageUrl(null)).toBeNull();
     expect(extractOpenRouterImageUrl({ choices: [] })).toBeNull();
   });

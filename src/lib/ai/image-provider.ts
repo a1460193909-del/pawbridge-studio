@@ -69,11 +69,16 @@ async function generateFalSingleImage(
 }
 
 /**
- * Extracts a generated image URL or data URI from an OpenRouter chat completion response.
+ * Extracts a generated image URL or data URI from either OpenRouter's
+ * `/api/v1/images` response (`data[0].url` / `b64_json`) or multimodal chat completion.
  */
 export function extractOpenRouterImageUrl(data: unknown): string | null {
   if (!data || typeof data !== "object") return null;
   const payload = data as {
+    data?: Array<{
+      url?: string;
+      b64_json?: string;
+    }>;
     choices?: Array<{
       message?: {
         images?: Array<{
@@ -89,6 +94,15 @@ export function extractOpenRouterImageUrl(data: unknown): string | null {
       };
     }>;
   };
+
+  const firstDataItem = payload.data?.[0];
+  if (firstDataItem?.url) return firstDataItem.url;
+  if (firstDataItem?.b64_json) {
+    const mime = firstDataItem.b64_json.startsWith("iVBOR")
+      ? "image/png"
+      : "image/jpeg";
+    return `data:${mime};base64,${firstDataItem.b64_json}`;
+  }
 
   const msg = payload.choices?.[0]?.message;
   if (!msg) return null;
@@ -133,36 +147,61 @@ async function generateOpenRouterSingleImage(
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return null;
 
-  try {
-    const content = referenceImageUrl
-      ? [
-          { type: "text", text: prompt },
-          {
-            type: "image_url",
-            image_url: { url: normalizeReferenceUrl(referenceImageUrl, brand) },
-          },
-        ]
-      : prompt;
+  const model =
+    process.env.OPENROUTER_IMAGE_MODEL || "black-forest-labs/flux.2-pro";
+  const isChatImageModel =
+    model.startsWith("google/") || model.startsWith("openai/");
 
-    const response = await fetch(
-      "https://openrouter.ai/api/v1/chat/completions",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-          "HTTP-Referer": "https://www.pawbridgeart.com",
-          "X-Title": "PawBridge",
-        },
-        body: JSON.stringify({
-          model:
-            process.env.OPENROUTER_IMAGE_MODEL ||
-            "google/gemini-2.5-flash-image",
-          modalities: ["image", "text"],
-          messages: [{ role: "user", content }],
-        }),
-      }
-    );
+  try {
+    const headers = {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      "HTTP-Referer": "https://www.pawbridgeart.com",
+      "X-Title": "PawBridge",
+    };
+
+    const response = isChatImageModel
+      ? await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model,
+            modalities: ["image", "text"],
+            messages: [
+              {
+                role: "user",
+                content: referenceImageUrl
+                  ? [
+                      { type: "text", text: prompt },
+                      {
+                        type: "image_url",
+                        image_url: {
+                          url: normalizeReferenceUrl(referenceImageUrl, brand),
+                        },
+                      },
+                    ]
+                  : prompt,
+              },
+            ],
+          }),
+        })
+      : await fetch("https://openrouter.ai/api/v1/images", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model,
+            prompt,
+            aspect_ratio: "1:1",
+            output_format: "jpeg",
+            ...(referenceImageUrl
+              ? {
+                  input_references: [
+                    { image_url: normalizeReferenceUrl(referenceImageUrl, brand) },
+                  ],
+                }
+              : {}),
+          }),
+        });
 
     if (!response.ok) {
       const errText = await response.text();
