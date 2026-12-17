@@ -24,9 +24,11 @@ function generateMockPawBridgeLetter(input: PawBridgeInput): GeneratedTextResult
     ? `I still think about ${input.favoriteMemory.trim()} whenever the afternoon light stretches warm across the grass here.`
     : `Whenever the warm sun stretches across the meadow here, it feels just like napping beside you on a quiet afternoon.`;
 
+  const shortQuirk =
+    quirk.length > 85 ? `${quirk.slice(0, 82).trimEnd()}...` : quirk;
   const fullText = [
-    `Hey, it's me—${name}. I know the house feels a little too quiet right now, especially in the corners where I used to follow your footsteps just to make sure you weren't sneaking a snack without me.`,
-    `Don't worry—my legs feel light again, and there's an endless warm patch of sunlight that never moves off the grass. Even here, I still haven't outgrown ${quirk}. Some habits are just how I keep a piece of home with me.`,
+    `Hey, it's me—${name}. Even out here in the warm grass, I still haven't outgrown ${shortQuirk}, and I know the house feels a little too quiet without me right beside your footsteps.`,
+    `Don't worry—my legs feel light again, and there's an endless warm patch of sunlight that never moves off the meadow. Keeping those silly little habits is just how I carry a piece of home with me.`,
     `${memoryLine} You gave me the kind of safety most creatures only dream of—every gentle scratch behind my ears, every whispered goodbye when you left for the day, and every warm hand resting on my fur when I was tired.`,
     `Please don't stay sad for too long on my account. When you catch a sudden golden beam through the window or laugh out loud at one of my old photos, that's me nudging your hand, reminding you that every single day we had together was my favorite day.`,
     `Save a spot in the sun for me, okay? I'll be waiting with a wagging tail and zero rush.\n\nAlways yours,\n${name}`,
@@ -162,6 +164,7 @@ export async function generateEmpatheticText(
             "HTTP-Referer": "https://www.pawbridgeart.com",
             "X-Title": "PawBridge",
           },
+          signal: AbortSignal.timeout(25_000),
           body: JSON.stringify({
             model:
               process.env.OPENROUTER_TEXT_MODEL || "deepseek/deepseek-chat",

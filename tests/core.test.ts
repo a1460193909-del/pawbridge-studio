@@ -11,8 +11,12 @@ import {
   verifyCreemSignature,
 } from "@/lib/payments/creem";
 import { toPublicOrderDTO } from "@/lib/storage/order-store";
-import { createWatermarkedPreview } from "@/lib/ai/watermark";
-import { extractOpenRouterImageUrl } from "@/lib/ai/image-provider";
+import { buildWatermarkSvg, createWatermarkedPreview } from "@/lib/ai/watermark";
+import {
+  extractOpenRouterImageUrl,
+  orderPawBridgeScenesForStyle,
+} from "@/lib/ai/image-provider";
+import { generateEmpatheticText } from "@/lib/ai/text-provider";
 import { parseCleanModeParam, resolveCleanModeState } from "@/lib/clean-mode";
 import { normalizeSource, summarizeFunnelEvents } from "@/lib/analytics/funnel-store";
 import { normalizeHost, resolveBrandForHost } from "@/lib/domain-routing";
@@ -137,6 +141,12 @@ describe("Server-Side Watermarking Pipeline (sharp)", () => {
     expect(meta.width).toBe(720);
     expect(meta.height).toBe(720);
   });
+
+  it("renders watermark overlay using pure SVG paths with zero system-font <text> tags", () => {
+    const svg = buildWatermarkSvg(720, 720, "pawbridge").toString("utf8");
+    expect(svg).not.toContain("<text");
+    expect(svg).toContain("<path");
+  });
 });
 
 describe("Input Validation & Prompt Builders", () => {
@@ -168,6 +178,37 @@ describe("Input Validation & Prompt Builders", () => {
       "First calm sentence. Second gentle sentence. Third hidden sentence.\n\nSecond paragraph."
     );
     expect(excerpt).toBe("First calm sentence. Second gentle sentence.");
+
+    const cloudScenes = orderPawBridgeScenesForStyle("cloud-sanctuary", 4);
+    expect(cloudScenes).toHaveLength(4);
+    expect(cloudScenes[0].id).toBe("cloud-sanctuary");
+
+    const filmScenes = orderPawBridgeScenesForStyle("golden-hour-film", 4);
+    expect(filmScenes[0].id).toBe("garden-path");
+  });
+
+  it("weaves pet name and personality quirks directly into the free teaser excerpt", async () => {
+    const prevMode = process.env.APP_MODE;
+    process.env.APP_MODE = "mock";
+    try {
+      const generated = await generateEmpatheticText({
+        brand: "pawbridge",
+        petName: "Milo",
+        speciesOrBreed: "Golden Retriever",
+        personalityQuirks: "stealing warm socks from the laundry basket",
+        favoriteMemory: "Sunday naps",
+        artStyle: "sunlit-meadow",
+        uploadedPhotos: ["/samples/paw-before.jpg"],
+      });
+      expect(generated.previewExcerpt).toContain("Milo");
+      expect(generated.previewExcerpt).toContain("stealing warm socks");
+    } finally {
+      if (prevMode === undefined) {
+        delete process.env.APP_MODE;
+      } else {
+        process.env.APP_MODE = prevMode;
+      }
+    }
   });
 });
 

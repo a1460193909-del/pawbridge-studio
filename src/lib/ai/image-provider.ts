@@ -139,6 +139,120 @@ function normalizeReferenceUrl(ref: string, brand: BrandId): string {
   return `${origin}/${ref.replace(/^\/+/, "")}`;
 }
 
+function resolvePrimaryPawBridgeScene(artStyle: string) {
+  const styleToSceneId: Record<string, string> = {
+    "sunlit-meadow": "sunlit-meadow",
+    "cloud-sanctuary": "cloud-sanctuary",
+    "golden-hour-film": "garden-path",
+    "watercolor-storybook": "window-sunbeam",
+  };
+  const preferredId = styleToSceneId[artStyle] ?? "sunlit-meadow";
+  return (
+    PAWBRIDGE_SCENE_SPECS.find((s) => s.id === preferredId) ??
+    PAWBRIDGE_SCENE_SPECS[0]
+  );
+}
+
+export function orderPawBridgeScenesForStyle(
+  artStyle: string,
+  count: number
+) {
+  const primary = resolvePrimaryPawBridgeScene(artStyle);
+  const rest = PAWBRIDGE_SCENE_SPECS.filter((s) => s.id !== primary.id);
+  return [primary, ...rest].slice(0, Math.max(4, Math.min(count, 8)));
+}
+
+async function generateOpenRouterViaChat(
+  apiKey: string,
+  model: string,
+  prompt: string,
+  normalizedRef?: string
+): Promise<string | null> {
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      "HTTP-Referer": "https://www.pawbridgeart.com",
+      "X-Title": "PawBridge",
+    },
+    signal: AbortSignal.timeout(45_000),
+    body: JSON.stringify({
+      model,
+      modalities: ["image", "text"],
+      messages: [
+        {
+          role: "user",
+          content: normalizedRef
+            ? [
+                { type: "text", text: prompt },
+                {
+                  type: "image_url",
+                  image_url: { url: normalizedRef },
+                },
+              ]
+            : prompt,
+        },
+      ],
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    console.error(
+      "[image-provider] OpenRouter chat image HTTP error:",
+      response.status,
+      errText
+    );
+    return null;
+  }
+
+  const data = await response.json();
+  return extractOpenRouterImageUrl(data);
+}
+
+async function generateOpenRouterViaImagesApi(
+  apiKey: string,
+  model: string,
+  prompt: string,
+  normalizedRef?: string
+): Promise<string | null> {
+  const response = await fetch("https://openrouter.ai/api/v1/images", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      "HTTP-Referer": "https://www.pawbridgeart.com",
+      "X-Title": "PawBridge",
+    },
+    signal: AbortSignal.timeout(45_000),
+    body: JSON.stringify({
+      model,
+      prompt,
+      aspect_ratio: "1:1",
+      output_format: "jpeg",
+      ...(normalizedRef
+        ? {
+            input_references: [{ image_url: normalizedRef }],
+          }
+        : {}),
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    console.error(
+      "[image-provider] OpenRouter /images HTTP error:",
+      response.status,
+      errText
+    );
+    return null;
+  }
+
+  const data = await response.json();
+  return extractOpenRouterImageUrl(data);
+}
+
 async function generateOpenRouterSingleImage(
   prompt: string,
   brand: BrandId,
@@ -151,70 +265,25 @@ async function generateOpenRouterSingleImage(
     process.env.OPENROUTER_IMAGE_MODEL || "black-forest-labs/flux.2-pro";
   const isChatImageModel =
     model.startsWith("google/") || model.startsWith("openai/");
+  const normalizedRef = referenceImageUrl
+    ? normalizeReferenceUrl(referenceImageUrl, brand)
+    : undefined;
 
   try {
-    const headers = {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-      "HTTP-Referer": "https://www.pawbridgeart.com",
-      "X-Title": "PawBridge",
-    };
-
-    const response = isChatImageModel
-      ? await fetch("https://openrouter.ai/api/v1/chat/completions", {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            model,
-            modalities: ["image", "text"],
-            messages: [
-              {
-                role: "user",
-                content: referenceImageUrl
-                  ? [
-                      { type: "text", text: prompt },
-                      {
-                        type: "image_url",
-                        image_url: {
-                          url: normalizeReferenceUrl(referenceImageUrl, brand),
-                        },
-                      },
-                    ]
-                  : prompt,
-              },
-            ],
-          }),
-        })
-      : await fetch("https://openrouter.ai/api/v1/images", {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            model,
-            prompt,
-            aspect_ratio: "1:1",
-            output_format: "jpeg",
-            ...(referenceImageUrl
-              ? {
-                  input_references: [
-                    { image_url: normalizeReferenceUrl(referenceImageUrl, brand) },
-                  ],
-                }
-              : {}),
-          }),
-        });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      console.error(
-        "[image-provider] OpenRouter HTTP error:",
-        response.status,
-        errText
-      );
-      return null;
+    if (isChatImageModel) {
+      return await generateOpenRouterViaChat(apiKey, model, prompt, normalizedRef);
     }
 
-    const data = await response.json();
-    return extractOpenRouterImageUrl(data);
+    const primaryUrl = await generateOpenRouterViaImagesApi(
+      apiKey,
+      model,
+      prompt,
+      normalizedRef
+    );
+    if (primaryUrl) return primaryUrl;
+
+    // Fallback to OpenRouter multimodal chat completions if /images rejects input_references
+    return await generateOpenRouterViaChat(apiKey, model, prompt, normalizedRef);
   } catch (err) {
     console.error("[image-provider] OpenRouter generation failed:", err);
     return null;
@@ -234,6 +303,60 @@ async function generateLiveSingleImage(
     return generateOpenRouterSingleImage(prompt, brand, referenceImageUrl);
   }
   return null;
+}
+
+async function uploadReferencePhotoIfPossible(
+  photoUrl: string | undefined,
+  orderId?: string
+): Promise<string | undefined> {
+  if (!photoUrl || !orderId || !photoUrl.startsWith("data:image/") || !isLiveMode()) {
+    return photoUrl;
+  }
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey) return photoUrl;
+
+  const match = photoUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) return photoUrl;
+
+  const [, mimeType, base64Data] = match;
+  const rawExt = mimeType.split("/")[1] || "jpeg";
+  const ext = rawExt === "jpeg" ? "jpg" : rawExt.replace(/[^a-z0-9]/gi, "");
+  const objectPath = `${orderId}/ref-0.${ext}`;
+
+  try {
+    const supabase = createClient(supabaseUrl, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const buffer = Buffer.from(base64Data, "base64");
+    const { error } = await supabase.storage
+      .from("user-uploads")
+      .upload(objectPath, buffer, {
+        contentType: mimeType,
+        upsert: true,
+      });
+
+    if (error) {
+      console.warn("[image-provider] Supabase reference upload failed:", error.message);
+      return photoUrl;
+    }
+
+    const { data: signed } = await supabase.storage
+      .from("user-uploads")
+      .createSignedUrl(objectPath, 3600);
+    if (signed?.signedUrl) {
+      return signed.signedUrl;
+    }
+
+    const { data: pub } = supabase.storage
+      .from("user-uploads")
+      .getPublicUrl(objectPath);
+    return pub?.publicUrl || photoUrl;
+  } catch (err) {
+    console.warn("[image-provider] Failed uploading reference photo:", err);
+    return photoUrl;
+  }
 }
 
 async function uploadGeneratedImageIfPossible(
@@ -311,7 +434,8 @@ function getMockPreviewSource(input: WizardInput): string {
  */
 export async function generateWatermarkedPreviewImage(
   input: WizardInput,
-  cardTitle = "The Still Water Lotus"
+  cardTitle = "The Still Water Lotus",
+  orderId?: string
 ): Promise<{ previewImageUrl: string; baseSourceUrl: string }> {
   let baseSource = getMockPreviewSource(input);
 
@@ -319,17 +443,31 @@ export async function generateWatermarkedPreviewImage(
     process.env.FAL_KEY || process.env.OPENROUTER_API_KEY
   );
 
-  if (isLiveMode() && hasLiveImageProvider) {
+  if (isLiveMode()) {
+    if (!hasLiveImageProvider) {
+      throw new Error(
+        "AI image provider is not configured for live mode. Please check FAL_KEY or OPENROUTER_API_KEY."
+      );
+    }
+
+    const primaryScene =
+      input.brand === "pawbridge"
+        ? resolvePrimaryPawBridgeScene(input.artStyle)
+        : null;
     const prompt =
       input.brand === "pawbridge"
-        ? buildPawBridgeImagePrompt(input, PAWBRIDGE_SCENE_SPECS[0].promptFragment)
+        ? buildPawBridgeImagePrompt(input, primaryScene!.promptFragment)
         : buildAuraDeckImagePrompt(input, cardTitle);
-    const reference =
+    const rawReference =
       input.brand === "pawbridge" ? input.uploadedPhotos[0] : undefined;
+    const reference = await uploadReferencePhotoIfPossible(rawReference, orderId);
     const liveUrl = await generateLiveSingleImage(prompt, input.brand, reference);
-    if (liveUrl) {
-      baseSource = liveUrl;
+    if (!liveUrl) {
+      throw new Error(
+        "Unable to render your portrait preview right now. Please tap Generate Free Preview to try again."
+      );
     }
+    baseSource = liveUrl;
   }
 
   const watermarked = await createWatermarkedPreview(baseSource, input.brand, 720);
@@ -353,19 +491,27 @@ export async function generateHdAssetPack(
   );
 
   if (input.brand === "pawbridge") {
-    const scenes = PAWBRIDGE_SCENE_SPECS.slice(0, Math.max(4, Math.min(assetCount, 8)));
+    const scenes = orderPawBridgeScenesForStyle(input.artStyle, assetCount);
 
-    if (isLiveMode() && hasLiveImageProvider) {
+    if (isLiveMode()) {
+      if (!hasLiveImageProvider) {
+        throw new Error("AI image provider is not configured for live HD fulfillment.");
+      }
+      const reference = await uploadReferencePhotoIfPossible(
+        input.uploadedPhotos[0],
+        orderId
+      );
       const results = await Promise.all(
-        scenes.map(async (scene, idx) => {
+        scenes.map(async (scene, idx): Promise<GeneratedAsset | null> => {
           const assetId = `asset-${idx + 1}`;
           const prompt = buildPawBridgeImagePrompt(input, scene.promptFragment);
-          const rawUrl =
-            (await generateLiveSingleImage(
-              prompt,
-              input.brand,
-              input.uploadedPhotos[0]
-            )) || MOCK_PAW_SAMPLES[idx % MOCK_PAW_SAMPLES.length].url;
+          let rawUrl = await generateLiveSingleImage(prompt, input.brand, reference);
+          if (!rawUrl) {
+            rawUrl = await generateLiveSingleImage(prompt, input.brand, reference);
+          }
+          if (!rawUrl) {
+            return null;
+          }
           const url = await uploadGeneratedImageIfPossible(
             rawUrl,
             orderId,
@@ -382,7 +528,11 @@ export async function generateHdAssetPack(
           };
         })
       );
-      return results;
+      const validAssets = results.filter((item): item is GeneratedAsset => item !== null);
+      if (validAssets.length === 0) {
+        throw new Error("Failed generating live HD portraits for this order.");
+      }
+      return validAssets;
     }
 
     return scenes.map((scene, idx) => {

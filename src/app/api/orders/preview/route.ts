@@ -6,11 +6,16 @@ import { generateEmpatheticText } from "@/lib/ai/text-provider";
 import { generateWatermarkedPreviewImage } from "@/lib/ai/image-provider";
 import {
   buildModerationPromptText,
+  containsProhibitedContent,
   ensureAndDebitCreemPreviewCredit,
   moderatePromptWithCreem,
 } from "@/lib/payments/creem";
 import { createOrder, toPublicOrderDTO } from "@/lib/storage/order-store";
 import { recordFunnelEvent } from "@/lib/analytics/funnel-store";
+import { isLiveMode } from "@/lib/utils";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const OptionalAnalyticsSchema = z
   .object({
@@ -37,12 +42,31 @@ export async function POST(request: Request) {
 
     const input = parsed.data;
     const orderId = crypto.randomUUID();
-    const moderation = await moderatePromptWithCreem({
-      prompt: buildModerationPromptText(input),
-      externalId: orderId,
-    });
+    const moderationPrompt = buildModerationPromptText(input);
 
-    if (!moderation.allowed) {
+    if (isLiveMode()) {
+      const moderation = await moderatePromptWithCreem({
+        prompt: moderationPrompt,
+        externalId: orderId,
+      });
+
+      if (!moderation.allowed) {
+        return NextResponse.json(
+          {
+            error:
+              "Your submission could not be processed because it violates our Acceptable Use & Content Safety Policy (illegal, abusive, and sexual/NSFW content is prohibited).",
+          },
+          { status: 400 }
+        );
+      }
+
+      if (moderation.provider === "creem" && moderation.moderationId) {
+        await ensureAndDebitCreemPreviewCredit({
+          orderId,
+          moderationId: moderation.moderationId,
+        });
+      }
+    } else if (containsProhibitedContent(moderationPrompt)) {
       return NextResponse.json(
         {
           error:
@@ -52,18 +76,26 @@ export async function POST(request: Request) {
       );
     }
 
-    if (moderation.provider === "creem" && moderation.moderationId) {
-      await ensureAndDebitCreemPreviewCredit({
-        orderId,
-        moderationId: moderation.moderationId,
-      });
-    }
+    let textResult;
+    let previewImageUrl: string;
 
-    const textResult = await generateEmpatheticText(input);
-    const { previewImageUrl } = await generateWatermarkedPreviewImage(
-      input,
-      textResult.cardTitle
-    );
+    if (input.brand === "pawbridge") {
+      // PawBridge portrait and letter are independent — run in parallel to halve latency
+      const [generatedText, generatedPreview] = await Promise.all([
+        generateEmpatheticText(input),
+        generateWatermarkedPreviewImage(input, undefined, orderId),
+      ]);
+      textResult = generatedText;
+      previewImageUrl = generatedPreview.previewImageUrl;
+    } else {
+      textResult = await generateEmpatheticText(input);
+      const generatedPreview = await generateWatermarkedPreviewImage(
+        input,
+        textResult.cardTitle,
+        orderId
+      );
+      previewImageUrl = generatedPreview.previewImageUrl;
+    }
 
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
@@ -115,9 +147,12 @@ export async function POST(request: Request) {
     );
   } catch (err) {
     console.error("[api/orders/preview] Error:", err);
-    return NextResponse.json(
-      { error: "Unable to generate preview right now. Please try again." },
-      { status: 500 }
-    );
+    const message =
+      err instanceof Error &&
+      (err.message.includes("Unable to render") ||
+        err.message.includes("AI image provider"))
+        ? err.message
+        : "Unable to generate preview right now. Please try again.";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

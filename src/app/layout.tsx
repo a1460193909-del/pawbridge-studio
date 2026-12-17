@@ -3,9 +3,9 @@ import { CleanModeProvider } from "@/components/shared/CleanModeContext";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Project Echo & Oracle — PawBridge & AuraDeck",
+  title: "PawBridge — Rainbow Bridge Pet Portraits & Letters",
   description:
-    "AI Emotional Visualization & Healing Micro-SaaS: PawBridge Rainbow Bridge pet portraits & letters, and AuraDeck custom Art Nouveau oracle cards.",
+    "Turn everyday photos of your beloved pet into sunlit Rainbow Bridge memorial portraits and a deeply personal first-person keepsake letter.",
 };
 
 export const viewport: Viewport = {

@@ -8,10 +8,14 @@ export const dynamic = "force-dynamic";
 
 export default async function OrderDeliveryPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ unlocked?: string }>;
 }) {
   const { id } = await params;
+  const resolvedSearch = await searchParams;
+  const expectUnlock = resolvedSearch?.unlocked === "1";
   const record = await getOrderById(id);
 
   if (!record) {
@@ -23,7 +27,7 @@ export default async function OrderDeliveryPage({
 
   return (
     <MobileShell brand={record.brand} backHref={`/${record.brand}`} backLabel={brand.name}>
-      <DeliveryView initialOrder={dto} brand={brand} />
+      <DeliveryView initialOrder={dto} brand={brand} expectUnlock={expectUnlock} />
     </MobileShell>
   );
 }

@@ -702,6 +702,25 @@ export function CreationWizard({
                 </div>
               </div>
 
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setCheckoutError(null);
+                    setStep(2);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
+                    isDark
+                      ? "border-white/15 bg-white/5 text-[#D8CFE8] hover:bg-white/10"
+                      : "border-[#B88450]/30 bg-white/80 text-[#6E4D2C] hover:bg-white"
+                  }`}
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Edit details or try another style</span>
+                </button>
+              </div>
+
               {/* Teaser Letter / Reading with Frosted Lock */}
               <div
                 className={`relative overflow-hidden rounded-3xl border p-5 ${
@@ -918,7 +937,7 @@ export function CreationWizard({
                 <div className="space-y-1 text-center text-[11px] opacity-75">
                   <p className="flex items-center justify-center gap-1.5">
                     <ShieldCheck className="h-3.5 w-3.5" />
-                    Apple Pay · Google Pay · Cards via Lemon Squeezy
+                    Secure Checkout via Creem · Cards, Apple Pay &amp; Google Pay
                   </p>
                   <p className="text-[10.5px] opacity-85">
                     Instant HD unlock · Backup email included · 7-day private auto-delete

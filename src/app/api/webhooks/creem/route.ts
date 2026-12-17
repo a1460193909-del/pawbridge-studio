@@ -1,9 +1,11 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { verifyCreemSignature } from "@/lib/payments/creem";
 import { fulfillPaidOrder } from "@/lib/ai/fulfillment";
+import { getOrderById, updateOrder } from "@/lib/storage/order-store";
 import { isLiveMode } from "@/lib/utils";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const FULFILLABLE_EVENTS = new Set([
   "checkout.completed",
@@ -80,15 +82,55 @@ export async function POST(req: Request) {
       );
     }
 
-    const result = await fulfillPaidOrder({
+    const fulfillmentParams = {
       orderId,
       tierId,
       customerEmail,
       creemCustomerId,
-      paymentProvider: "creem",
+      paymentProvider: "creem" as const,
       externalOrderId,
       amountCents,
-    });
+    };
+
+    if (isLiveMode()) {
+      const existing = await getOrderById(orderId);
+      if (!existing) {
+        return NextResponse.json({ error: "Order not found" }, { status: 404 });
+      }
+      if (existing.status === "completed" && existing.hdAssets.length > 0) {
+        return NextResponse.json({ received: true, status: "completed" });
+      }
+
+      // Immediately persist paid status so the delivery page unlocks and polls smoothly
+      if (existing.status !== "generating") {
+        await updateOrder(existing.id, {
+          status: "paid",
+          tierId: tierId ?? existing.tierId,
+          amountCents: amountCents ?? existing.amountCents,
+          customerEmail: customerEmail ?? existing.customerEmail,
+          paymentProvider: "creem",
+          externalOrderId: externalOrderId ?? existing.externalOrderId,
+        });
+      }
+
+      try {
+        after(async () => {
+          try {
+            await fulfillPaidOrder(fulfillmentParams);
+          } catch (bgErr) {
+            console.error("[/api/webhooks/creem] Background fulfillment failed:", bgErr);
+          }
+        });
+        return NextResponse.json({
+          received: true,
+          status: "paid",
+        });
+      } catch {
+        // Fallback for non-request test contexts where next/server after() is unavailable
+      }
+    }
+
+    const result = await fulfillPaidOrder(fulfillmentParams);
 
     return NextResponse.json({
       received: true,

@@ -68,6 +68,7 @@ export interface BrandConfig {
   previewTitle: string;
   letterHeading: string;
   posterCaptionPrefix: string;
+  footerDisclaimer: string;
   theme: "light" | "dark";
 }
 
@@ -123,7 +124,7 @@ export const BRAND_CONFIGS: Record<BrandId, BrandConfig> = {
     tiers: [
       {
         id: "pawbridge_trio",
-        name: "Keepsake Trio",
+        name: "Keepsake Quartet",
         priceCents: 1499,
         billingCycle: "one_time",
         priceDisplay: "$14.99",
@@ -223,6 +224,8 @@ export const BRAND_CONFIGS: Record<BrandId, BrandConfig> = {
     previewTitle: "Your Preview from Beyond the Bridge",
     letterHeading: "A Letter Across the Sunlight",
     posterCaptionPrefix: "Always in warm light",
+    footerDisclaimer:
+      "Custom AI pet memorial artwork and first-person keepsake letters created for personal remembrance. All uploaded photos and generated portraits are automatically deleted after 7 days.",
     theme: "light",
   },
 
@@ -388,6 +391,7 @@ export const BRAND_CONFIGS: Record<BrandId, BrandConfig> = {
     previewTitle: "Your Card Has Emerged",
     letterHeading: "Deep Reflection & Guidance",
     posterCaptionPrefix: "Drawn in stillness",
+    footerDisclaimer: COMPLIANCE_DISCLAIMER,
     theme: "dark",
   },
 };

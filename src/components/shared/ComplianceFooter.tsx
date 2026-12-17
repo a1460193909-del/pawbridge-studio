@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { ShieldCheck, Sparkles, Clock, Mail } from "lucide-react";
 import {
-  COMPLIANCE_DISCLAIMER,
   SUPPORT_EMAIL,
   getBrandConfig,
 } from "@/config/brands";
@@ -52,7 +51,7 @@ export function ComplianceFooter({
       </div>
 
       <p className="mb-4 text-[11px] leading-5 opacity-90">
-        {COMPLIANCE_DISCLAIMER}
+        {cfg.footerDisclaimer}
       </p>
 
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-medium">

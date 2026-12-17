@@ -20,10 +20,18 @@ import { StoryPosterGenerator } from "@/components/delivery/StoryPosterGenerator
 interface DeliveryViewProps {
   initialOrder: PublicOrderDTO;
   brand: BrandConfig;
+  expectUnlock?: boolean;
 }
 
-export function DeliveryView({ initialOrder, brand }: DeliveryViewProps) {
+export function DeliveryView({
+  initialOrder,
+  brand,
+  expectUnlock = false,
+}: DeliveryViewProps) {
   const [order, setOrder] = useState<PublicOrderDTO>(initialOrder);
+  const [waitingForWebhook, setWaitingForWebhook] = useState(
+    expectUnlock && !initialOrder.isUnlocked
+  );
   const [selectedAsset, setSelectedAsset] = useState<GeneratedAsset | null>(null);
   const [posterAsset, setPosterAsset] = useState<GeneratedAsset | null>(
     initialOrder.hdAssets[0] ?? null
@@ -32,16 +40,26 @@ export function DeliveryView({ initialOrder, brand }: DeliveryViewProps) {
   const [savingId, setSavingId] = useState<string | null>(null);
   const isDark = brand.theme === "dark";
 
-  // Poll automatically while fulfillment is still generating HD images
+  // Poll automatically while webhook confirmation or HD rendering is in progress
   useEffect(() => {
-    if (order.status !== "generating" && order.status !== "paid") return;
+    const shouldPoll =
+      order.status === "generating" ||
+      order.status === "paid" ||
+      (waitingForWebhook && !order.isUnlocked);
+    if (!shouldPoll) return;
+
+    let attempts = 0;
     const interval = setInterval(async () => {
+      attempts += 1;
       try {
         const res = await fetch(`/api/orders/${order.id}`, { cache: "no-store" });
         if (!res.ok) return;
         const json = (await res.json()) as { order?: PublicOrderDTO };
         if (json.order) {
           setOrder(json.order);
+          if (json.order.isUnlocked) {
+            setWaitingForWebhook(false);
+          }
           if (json.order.hdAssets[0]) {
             setPosterAsset((prev) => prev ?? json.order!.hdAssets[0]);
           }
@@ -49,9 +67,12 @@ export function DeliveryView({ initialOrder, brand }: DeliveryViewProps) {
       } catch {
         // retry on next tick
       }
+      if (waitingForWebhook && !order.isUnlocked && attempts >= 15) {
+        setWaitingForWebhook(false);
+      }
     }, 2200);
     return () => clearInterval(interval);
-  }, [order.id, order.status]);
+  }, [order.id, order.status, order.isUnlocked, waitingForWebhook]);
 
   const handleCopyText = async () => {
     if (!order.fullText) return;
@@ -90,6 +111,29 @@ export function DeliveryView({ initialOrder, brand }: DeliveryViewProps) {
       setSavingId(null);
     }
   };
+
+  // Briefly waiting for payment webhook after returning from checkout
+  if (waitingForWebhook && !order.isUnlocked) {
+    return (
+      <div className="flex flex-col items-center justify-center px-5 py-24 text-center">
+        <div
+          className={`mb-5 flex h-16 w-16 items-center justify-center rounded-full border ${
+            isDark
+              ? "border-[#D4AF37]/40 bg-[#171426] text-[#E7C967]"
+              : "border-[#B88450]/35 bg-white text-[#A76E38]"
+          }`}
+        >
+          <Loader2 className="h-7 w-7 animate-spin" />
+        </div>
+        <h1 className="font-display text-3xl font-semibold">
+          Confirming your payment...
+        </h1>
+        <p className="mt-2 max-w-[290px] text-xs leading-relaxed opacity-75">
+          Thank you! We are verifying your checkout receipt and unlocking your private HD vault now.
+        </p>
+      </div>
+    );
+  }
 
   // Unpaid safeguard view
   if (!order.isUnlocked) {
